@@ -1,0 +1,34 @@
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌
+from native.Bool use ltb
+from std.Bool use cond
+from std.List use List, [], ◌++◌, ◌∷◌
+
+-- The pose at a tick, in steps of 1/65536 turn. There are 60 ticks in a second.
+abbrev pub yaw : ℕ → ℕ
+yaw tick = tick * 12000 / 60 % 65536
+
+abbrev pub pitch : ℕ → ℕ
+pitch tick = (tick * 7200 / 60 + 5000) % 65536
+
+-- PPM files. 48 is the character 0, 32 a space and 10 the end of a line.
+
+-- A number below 10,000 as text, with no zeros in front.
+abbrev pub decimal : ℕ → List ℕ
+decimal n =
+    let thousands = n / 1000 + 48 in
+    let hundreds = n / 100 % 10 + 48 in
+    let tens = n / 10 % 10 + 48 in
+    let ones = n % 10 + 48 in
+    cond (ltb n 10) [ ones ]
+      (cond (ltb n 100) (tens ∷ ones ∷ [])
+        (cond (ltb n 1000) (hundreds ∷ tens ∷ ones ∷ []) (thousands ∷ hundreds ∷ tens ∷ ones ∷ [])))
+
+-- "P6", the two sides, and 255 as the largest value.
+abbrev pub header : (width height : ℕ) → List ℕ
+header width height =
+    80 ∷ 54 ∷ 10 ∷ decimal width ++ [ 32 ] ++ decimal height ++ 10 ∷ 50 ∷ 53 ∷ 53 ∷ 10 ∷ []
+
+-- Three bytes of every four.
+abbrev pub without_alpha : List ℕ → List ℕ
+without_alpha (r ∷ g ∷ b ∷ _ ∷ rest) = r ∷ g ∷ b ∷ without_alpha rest
+without_alpha _ = []

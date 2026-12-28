@@ -1,0 +1,10 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "badger_cube",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//badger_math",
+        "@rattle//library/alloc",
+    ],
+)

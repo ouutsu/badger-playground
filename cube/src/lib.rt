@@ -1,0 +1,17 @@
+//! The test scene of Badger Engine: one spinning cube, as SCENE.md defines it.
+//!
+//! The tick is the only input. Nothing here can read a clock, a file or a socket: Rattle rejects such a call in a
+//! function that isn't marked for it.
+
+#![targets("x86_64-linux")]
+#![total]
+
+mod camera;
+mod pose;
+mod ppm;
+mod scene;
+
+pub use camera::{HEIGHT, WIDTH, camera};
+pub use pose::{Pose, pose};
+pub use ppm::encode;
+pub use scene::corners;

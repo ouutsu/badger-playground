@@ -1,0 +1,59 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Ppm ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌
+from Rattle.badger_cube.crate.needs use ppm-encode-pixels-preserved-goal, ppm-encode-returns-clause-bytes-goal
+from Rattle.badger_cube.specs use without_alpha
+from Rattle.core.specs.Lemmas.Auto use auto
+from native.List use drop, length, take
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ap, sym, ◌∙◌, ◌≡◌, refl
+
+-- One turn of the loop in `ppm.encode`: a pixel's first three bytes, and then the rest of the picture.
+one_pixel : (bytes : List ℕ) → 4 ≤ length bytes
+    → without_alpha bytes ≡ take 3 bytes ++ without_alpha (drop 4 bytes)
+one_pixel (r ∷ g ∷ b ∷ a ∷ rest) _ = refl
+one_pixel [] h = absurd (grind_qf)
+one_pixel (_ ∷ []) h = absurd (grind_qf)
+one_pixel (_ ∷ _ ∷ []) h = absurd (grind_qf)
+one_pixel (_ ∷ _ ∷ _ ∷ []) h = absurd (grind_qf)
+
+-- After the last turn.
+no_pixel : (bytes : List ℕ) → length bytes < 4 → without_alpha bytes ≡ []
+no_pixel [] _ = refl
+no_pixel (_ ∷ []) _ = refl
+no_pixel (_ ∷ _ ∷ []) _ = refl
+no_pixel (_ ∷ _ ∷ _ ∷ []) _ = refl
+no_pixel (_ ∷ _ ∷ _ ∷ _ ∷ _) h = absurd (grind_qf)
+
+joined : (a b c : List ℕ) → (a ++ b) ++ c ≡ a ++ (b ++ c)
+joined [] b c = refl
+joined (x ∷ a) b c = ap (λ it. x ∷ it) (joined a b c)
+
+ended : (a : List ℕ) → a ++ [] ≡ a
+ended [] = refl
+ended (x ∷ a) = ap (λ it. x ∷ it) (ended a)
+
+-- `whole` is the file. It is what is written, and then what is left without its alpha.
+turn : (out bytes whole : List ℕ) → 4 ≤ length bytes → out ++ without_alpha bytes ≡ whole
+    → (out ++ take 3 bytes) ++ without_alpha (drop 4 bytes) ≡ whole
+turn out bytes whole long so_far =
+    joined out (take 3 bytes) (without_alpha (drop 4 bytes))
+    ∙ ap (λ it. out ++ it) (sym (one_pixel bytes long))
+    ∙ so_far
+
+finish : (out bytes whole : List ℕ) → length bytes < 4 → out ++ without_alpha bytes ≡ whole → out ≡ whole
+finish out bytes whole short so_far =
+    sym (ended out) ∙ ap (λ it. out ++ it) (sym (no_pixel bytes short)) ∙ so_far
+
+pub ppm-encode-pixels-preserved {𝓁} : ppm-encode-pixels-preserved-goal {𝓁}
+ppm-encode-pixels-preserved known =
+    let long : 4 ≤ length known.pixels.rest.now = grind_qf in
+    let next = turn known.pixels.out known.pixels.rest.now _ long known.pixels.invariant.0 in
+    ( grind only (next, known.index.ensures, known.index-rest.ensures, known.extend_from_copies-3.ensures)
+    , grind only (auto, long, known.pixels.invariant.1, known.index.ensures, known.index-rest.ensures, known.extend_from_copies-3.ensures))
+
+pub ppm-encode-returns-clause-bytes {𝓁} : ppm-encode-returns-clause-bytes-goal {𝓁}
+ppm-encode-returns-clause-bytes known =
+    let short : length known.pixels.rest.now < 4 = grind_qf in
+    finish known.pixels.out known.pixels.rest.now _ short known.pixels.invariant.0

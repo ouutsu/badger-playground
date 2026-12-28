@@ -1,0 +1,44 @@
+//! The PPM file format: a short header, then three bytes for each pixel.
+
+use alloc::vec::Vec;
+
+/// Adds a number as text, with no zeros in front.
+fn write_number(out: &mut Vec<u8>, n: u32)
+    requires { n < 10000 }
+    ensures { out.new ≡ out.old ++ specs.decimal n }
+{
+    let thousands = (n / 1000) as u8 + 48;
+    let hundreds = (n / 100 % 10) as u8 + 48;
+    let tens = (n / 10 % 10) as u8 + 48;
+    let ones = (n % 10) as u8 + 48;
+    if n >= 1000 {
+        out.extend_from_copies(&[thousands, hundreds, tens, ones]);
+    } else if n >= 100 {
+        out.extend_from_copies(&[hundreds, tens, ones]);
+    } else if n >= 10 {
+        out.extend_from_copies(&[tens, ones]);
+    } else {
+        out.extend_from_copies(&[ones]);
+    }
+}
+
+/// The PPM file of a picture: `rgba` has 4 bytes for each pixel, top row first. The file has no alpha.
+pub fn encode(width: u32, height: u32, rgba: &[u8]) -> Vec<u8>
+    requires sides { (width < 10000) × (height < 10000) }
+    requires whole { length rgba.now ≡ height * width * 4 }
+    ensures bytes { result ≡ specs.header width height ++ specs.without_alpha rgba.now }
+    ensures size { length result ≡ length (specs.header width height) + height * width * 3 }
+{
+    let mut out = Vec::with_capacity(rgba.len());
+    out.extend_from_copies(&[80, 54, 10]); // P6
+    write_number(&mut out, width);
+    out.push(32);
+    write_number(&mut out, height);
+    out.extend_from_copies(&[10, 50, 53, 53, 10]); // 255, the largest value
+    let mut rest = rgba;
+    'pixels: while rest.len() >= 4 {
+        out.extend_from_copies(&rest[..3]);
+        rest = &rest[4..];
+    }
+    out
+}

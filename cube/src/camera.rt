@@ -1,0 +1,37 @@
+//! From the cube's own space to clip space.
+//!
+//! A product needs entries within 16,384 units. `mul_bounded::<A, B, LIMIT>` says how large they are going in and coming
+//! out, in whole units, where `LIMIT` is at least 4 * A * B.
+
+use badger_math::{Fx, Mat4, sin_cos};
+
+use crate::pose::Pose;
+
+ghost { from Rattle.badger_math.specs.Matrix use MatWithin, units };
+
+/// The size of the picture, in pixels.
+pub const WIDTH: u32 = 640;
+pub const HEIGHT: u32 = 360;
+
+/// 1.7: a screen two units high is this far from the eye.
+const FOCAL: i32 = 111_411;
+/// 1/16 of a unit, and 16 units.
+const NEAR: i32 = 4_096;
+const FAR: i32 = 1_048_576;
+
+/// projection * (view * model), for the cube in this pose
+pub fn camera(pose: Pose) -> Mat4
+    ensures bounded { MatWithin (units 640) result }
+{
+    let (sin_pitch, cos_pitch) = sin_cos(pose.pitch);
+    let (sin_yaw, cos_yaw) = sin_cos(pose.yaw);
+    let rx = Mat4::rotation_x(sin_pitch, cos_pitch);
+    let ry = Mat4::rotation_y(sin_yaw, cos_yaw);
+    let model = rx.mul_bounded::<1, 1, 4>(&ry);
+
+    let view = Mat4::translation(Fx::ZERO, Fx::ZERO, Fx::from_int(-5));
+    let view_model = view.mul_bounded::<5, 4, 80>(&model);
+
+    let projection = Mat4::perspective(Fx::from_raw(FOCAL), WIDTH, HEIGHT, Fx::from_raw(NEAR), Fx::from_raw(FAR));
+    projection.mul_bounded::<2, 80, 640>(&view_model)
+}

@@ -1,0 +1,19 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌*◌, ◌+◌
+from Rattle.badger_cube.crate.given use ppm-encode-given
+from Rattle.badger_cube.specs use header, without_alpha
+from native.List use length
+from std.List use ◌++◌
+from std.Path use ◌≡◌
+
+-- What is written and what is left make the whole file. Each pixel left is 4 bytes here, and 3 in the file.
+abbrev pub ppm-encode {𝓁} : ppm-encode-given {𝓁, _}
+ppm-encode = record {
+  pixels = λ now.
+    (now.out ++ without_alpha now.rest.now ≡ header now.width now.height ++ without_alpha now.rgba.now)
+    × (length now.out * 4 + length now.rest.now * 3
+        ≡ length (header now.width now.height) * 4 + length now.rgba.now * 3);
+  pixels-measure = λ now. length now.rest;
+}

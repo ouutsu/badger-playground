@@ -1,0 +1,24 @@
+//! The cube.
+
+use badger_math::{Fx, Mat4, Vec4};
+
+ghost { from Rattle.badger_math.specs use Within };
+ghost { from Rattle.badger_math.specs.Matrix use MatWithin, units };
+
+fn side(positive: bool) -> Fx
+    ensures { Within (units 1) result }
+{
+    if positive { Fx::ONE } else { Fx::from_int(-1) }
+}
+
+/// The eight corners in clip space. Number `4i + 2j + k` has x from i, y from j and z from k: 0 is -1 unit, and 1 is 1.
+pub fn corners(camera: &Mat4) -> [Vec4; 8]
+    requires { MatWithin (units 640) camera.now }
+{
+    let mut corners = [Vec4::new(Fx::ZERO, Fx::ZERO, Fx::ZERO, Fx::ZERO); 8];
+    for n in 0..8 {
+        let corner = Vec4::new(side(n & 4 != 0), side(n & 2 != 0), side(n & 1 != 0), Fx::ONE);
+        corners[n] = camera.transform_bounded::<640, 1, 2560>(corner);
+    }
+    corners
+}

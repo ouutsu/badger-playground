@@ -1,0 +1,29 @@
+//! How far the cube has turned.
+
+use badger_math::Angle;
+
+/// Ticks in a second.
+const RATE: u64 = 60;
+/// Steps of 1/65536 turn in a second.
+const YAW_SPEED: u64 = 12_000;
+const PITCH_SPEED: u64 = 7_200;
+/// The pitch at tick 0.
+const PITCH_START: u64 = 5_000;
+
+#[derive(Clone, Copy)]
+pub struct Pose {
+    pub yaw: Angle,
+    pub pitch: Angle,
+}
+
+pub fn pose(tick: u32) -> Pose
+    ensures yaw { result.yaw ≡ specs.yaw tick }
+    ensures pitch { result.pitch ≡ specs.pitch tick }
+{
+    let yaw = tick as u64 * YAW_SPEED / RATE;
+    let pitch = tick as u64 * PITCH_SPEED / RATE + PITCH_START;
+    Pose {
+        yaw: Angle::from_raw((yaw % 65_536) as u16),
+        pitch: Angle::from_raw((pitch % 65_536) as u16),
+    }
+}
