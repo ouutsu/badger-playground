@@ -1,0 +1,12 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+rattle_binary(
+    name = "badger_cube_app",
+    o3 = True,
+    deps = [
+        "//badger_cube",
+        "//badger_softrender",
+        "//badger_window_shell",
+        "@rattle//library/std",
+    ],
+)

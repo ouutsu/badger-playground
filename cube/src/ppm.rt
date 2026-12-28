@@ -2,6 +2,8 @@
 
 use alloc::vec::Vec;
 
+use badger_softrender::Target;
+
 /// Adds a number as text, with no zeros in front.
 fn write_number(out: &mut Vec<u8>, n: u32)
     requires { n < 10000 }
@@ -22,8 +24,8 @@ fn write_number(out: &mut Vec<u8>, n: u32)
     }
 }
 
-/// The PPM file of a picture: `rgba` has 4 bytes for each pixel, top row first. The file has no alpha.
-pub fn encode(width: u32, height: u32, rgba: &[u8]) -> Vec<u8>
+/// The PPM file of these pixels: `rgba` has 4 bytes for each pixel, top row first. The file has no alpha.
+fn encode(width: u32, height: u32, rgba: &[u8]) -> Vec<u8>
     requires sides { (width < 10000) × (height < 10000) }
     requires whole { length rgba.now ≡ height * width * 4 }
     ensures bytes { result ≡ specs.header width height ++ specs.without_alpha rgba.now }
@@ -41,4 +43,11 @@ pub fn encode(width: u32, height: u32, rgba: &[u8]) -> Vec<u8>
         rest = &rest[4..];
     }
     out
+}
+
+/// The PPM file of a picture: the header, and 3 bytes for each pixel.
+pub fn ppm(t: &Target) -> Vec<u8>
+    ensures size { length result ≡ length (specs.header t.now.width t.now.height) + t.now.width * t.now.height * 3 }
+{
+    encode(t.width(), t.height(), t.bytes())
 }

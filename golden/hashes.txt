@@ -1,0 +1,5 @@
+# SHA-256 of the PPM file of each tick, split every 6 characters. Written once from our own program (tools/golden.sh
+# compares), after every byte had matched reference/cube.py.
+0 64dff0-61c310-b967d1-e639b2-3c22a6-a984bd-25335a-e37298-57f271-e32314-2247
+37 4d3f85-5dba8f-dcb8ca-badfbf-f282e2-775621-8353b2-76a443-8c5089-4e9c53-e7de
+100 8a2e23-a5b636-51069a-82763f-eaed4d-9342a3-e343ec-86cdc8-d5a48b-fd9121-9451

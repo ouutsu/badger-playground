@@ -1,0 +1,96 @@
+//! The spinning cube. All input and output of the playground is in this file.
+//!
+//! cube --ppm TICK                     writes the picture of one tick to standard output, as a PPM file
+//! cube --listen PORT [--ticks N]      shows it in a window, one tick for each picture seen, until N were seen or for ever.
+//!                                     The session code comes on standard input.
+
+#![dialect(Rust)]
+
+use badger_cube::{HEIGHT, WIDTH, ppm, render};
+use badger_softrender::Target;
+use badger_window_shell::{Event, Window, read_code};
+use std::env;
+use std::io::{self, ErrorKind, Write};
+use std::time::Instant;
+
+const USAGE: &str = "usage: --ppm TICK, or --listen PORT [--ticks N]";
+
+fn wrong(what: &str) -> io::Error {
+    io::Error::new(ErrorKind::InvalidInput, what)
+}
+
+fn number(text: Option<&String>) -> io::Result<u32> {
+    text.and_then(|it| it.parse::<u32>().ok()).ok_or(wrong(USAGE))
+}
+
+/// No line of the log may have 8 digits in a row.
+fn shown(n: u32) -> String {
+    if n < 10_000_000 { format!("{n}") } else { format!("{}_{:06}", n / 1_000_000, n % 1_000_000) }
+}
+
+fn picture() -> io::Result<Target> {
+    Target::new(WIDTH, HEIGHT).ok_or(wrong("no picture of this size"))
+}
+
+fn write_ppm(tick: u32) -> io::Result<()> {
+    let mut target = picture()?;
+    render(tick, &mut target);
+    let mut out = io::stdout();
+    out.write_all(&ppm(&target))?;
+    out.flush()
+}
+
+/// The tick goes up by one for each picture that a window has shown. So if a window closes, the next one goes on
+/// from the picture that was on its way.
+fn listen(port: u16, limit: Option<u32>) -> io::Result<()> {
+    let mut window = Window::listen(port, read_code()?)?;
+    let mut target = picture()?;
+    let mut tick = 0_u32;
+    let mut start = None;
+    while limit != Some(tick) {
+        render(tick, &mut target);
+        let mut seen = false;
+        for event in window.send_frame(target.bytes(), WIDTH as u16, HEIGHT as u16)? {
+            match event {
+                Event::Opened => {
+                    start = Some(start.unwrap_or(Instant::now()));
+                    eprintln!("cube: window opened tick={}", shown(tick));
+                }
+                Event::Closed => eprintln!("cube: window closed tick={}", shown(tick)),
+                Event::Input(it, frame) => eprintln!(
+                    "cube: input kind={} code={} value={} frame={} tick={}",
+                    it.kind,
+                    it.code,
+                    if it.value == 0 { 0 } else { 1 },
+                    shown(frame),
+                    shown(tick)
+                ),
+                Event::Shown(_) => seen = true,
+            }
+        }
+        if seen {
+            tick = tick.wrapping_add(1);
+        }
+    }
+    let millis = start.map_or(0, |it| it.elapsed().as_millis());
+    eprintln!("cube: done ticks={} ms={millis}", shown(tick));
+    window.end();
+    Ok(())
+}
+
+fn main() -> io::Result<()> {
+    let arguments: Vec<String> = env::args().skip(1).collect();
+    let first = arguments.first().map_or("", |it| it.as_str());
+    match (first, arguments.len()) {
+        ("--ppm", 2) => write_ppm(number(arguments.get(1))?),
+        ("--listen", 2) => listen(port(arguments.get(1))?, None),
+        ("--listen", 4) if arguments[2] == "--ticks" => {
+            listen(port(arguments.get(1))?, Some(number(arguments.get(3))?))
+        }
+        _ => Err(wrong(USAGE)),
+    }
+}
+
+fn port(text: Option<&String>) -> io::Result<u16> {
+    u16::try_from(number(text)?).map_err(|_| wrong(USAGE))
+}

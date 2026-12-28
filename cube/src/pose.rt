@@ -11,12 +11,12 @@ const PITCH_SPEED: u64 = 7_200;
 const PITCH_START: u64 = 5_000;
 
 #[derive(Clone, Copy)]
-pub struct Pose {
-    pub yaw: Angle,
-    pub pitch: Angle,
+pub(crate) struct Pose {
+    pub(crate) yaw: Angle,
+    pub(crate) pitch: Angle,
 }
 
-pub fn pose(tick: u32) -> Pose
+pub(crate) fn pose(tick: u32) -> Pose
     ensures yaw { result.yaw ≡ specs.yaw tick }
     ensures pitch { result.pitch ≡ specs.pitch tick }
 {

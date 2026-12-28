@@ -1,9 +1,15 @@
-//! The cube.
+//! The cube, and the picture of it at a tick.
 
 use badger_math::{Fx, Mat4, Vec4};
+use badger_softrender::{Faces, Target, Vertex, triangle};
+
+use crate::camera::camera;
+use crate::pose::pose;
 
 ghost { from Rattle.badger_math.specs use Within };
 ghost { from Rattle.badger_math.specs.Matrix use MatWithin, units };
+
+const BACKGROUND: [u8; 4] = [24, 26, 32, 255];
 
 fn side(positive: bool) -> Fx
     ensures { Within (units 1) result }
@@ -12,13 +18,37 @@ fn side(positive: bool) -> Fx
 }
 
 /// The eight corners in clip space. Number `4i + 2j + k` has x from i, y from j and z from k: 0 is -1 unit, and 1 is 1.
-pub fn corners(camera: &Mat4) -> [Vec4; 8]
+fn corners(camera: &Mat4) -> [Vertex; 8]
     requires { MatWithin (units 640) camera.now }
 {
-    let mut corners = [Vec4::new(Fx::ZERO, Fx::ZERO, Fx::ZERO, Fx::ZERO); 8];
+    let mut corners = [Vertex { x: Fx::ZERO, y: Fx::ZERO, z: Fx::ZERO, w: Fx::ZERO }; 8];
     for n in 0..8 {
         let corner = Vec4::new(side(n & 4 != 0), side(n & 2 != 0), side(n & 1 != 0), Fx::ONE);
-        corners[n] = camera.transform_bounded::<640, 1, 2560>(corner);
+        let Vec4 { x, y, z, w } = camera.transform_bounded::<640, 1, 2560>(corner);
+        corners[n] = Vertex { x, y, z, w };
     }
     corners
+}
+
+/// One face, with its corners counter-clockwise as seen from outside.
+fn face(t: &mut Target, corners: [Vertex; 4], colour: [u8; 4])
+    ensures size { (t.new.width ≡ t.old.width) × (t.new.height ≡ t.old.height) }
+{
+    let [a, b, c, d] = corners;
+    triangle(t, [a, b, c], colour, Faces::Front);
+    triangle(t, [a, c, d], colour, Faces::Front);
+}
+
+/// Draws the scene over whatever `t` held. The tick is the only input.
+pub fn render(tick: u32, t: &mut Target)
+    ensures size { (t.new.width ≡ t.old.width) × (t.new.height ≡ t.old.height) }
+{
+    let c = corners(&camera(pose(tick)));
+    t.clear(BACKGROUND);
+    face(t, [c[0], c[1], c[3], c[2]], [230, 80, 70, 255]); // -X
+    face(t, [c[4], c[6], c[7], c[5]], [70, 160, 230, 255]); // +X
+    face(t, [c[0], c[4], c[5], c[1]], [240, 180, 60, 255]); // -Y
+    face(t, [c[2], c[3], c[7], c[6]], [90, 200, 120, 255]); // +Y
+    face(t, [c[0], c[2], c[6], c[4]], [170, 110, 220, 255]); // -Z
+    face(t, [c[1], c[5], c[7], c[3]], [245, 240, 230, 255]); // +Z
 }

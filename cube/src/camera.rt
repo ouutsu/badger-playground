@@ -20,7 +20,7 @@ const NEAR: i32 = 4_096;
 const FAR: i32 = 1_048_576;
 
 /// projection * (view * model), for the cube in this pose
-pub fn camera(pose: Pose) -> Mat4
+pub(crate) fn camera(pose: Pose) -> Mat4
     ensures bounded { MatWithin (units 640) result }
 {
     let (sin_pitch, cos_pitch) = sin_cos(pose.pitch);
