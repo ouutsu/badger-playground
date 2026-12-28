@@ -128,22 +128,36 @@ PLANES = (  # step 2, in order
 )
 
 
+def cut(a, da, b, db, plane):
+    """The point where the edge from a (inside) to b (outside) meets the plane."""
+    point = [s + (t - s) * da // (da - db) for s, t in zip(a, b)]
+    if plane == 1:
+        point[3] = NEAR
+    return tuple(point)
+
+
 def clip(polygon):
-    for number, distance in enumerate(PLANES, 1):
-        output = []
-        for i, p in enumerate(polygon):
-            q = polygon[(i + 1) % len(polygon)]
-            dp, dq = distance(*p), distance(*q)
-            if dp >= 0:
-                output.append(p)
-            if (dp >= 0) != (dq >= 0):
-                a, da, b, db = (p, dp, q, dq) if dp >= 0 else (q, dq, p, dp)
-                cut = [s + (t - s) * da // (da - db) for s, t in zip(a, b)]
-                if number == 1:
-                    cut[3] = NEAR
-                output.append(tuple(cut))
-        polygon = output
-    return polygon if len(polygon) >= 3 else []
+    for plane, distance in enumerate(PLANES, 1):
+        d = [distance(*p) for p in polygon]
+        n = len(polygon)
+        if min(d) >= 0:
+            continue
+        if max(d) < 0:
+            return []
+        # The run of outside points around the farthest-out one, first .. last (cyclic).
+        first = last = d.index(min(d))
+        while d[(first - 1) % n] < 0:
+            first = (first - 1) % n
+        while d[(last + 1) % n] < 0:
+            last = (last + 1) % n
+        after, before = (last + 1) % n, (first - 1) % n
+        kept = [polygon[(after + i) % n] for i in range((before - after) % n + 1)]
+        polygon = [
+            cut(polygon[after], d[after], polygon[last], d[last], plane),
+            *kept,
+            cut(polygon[before], d[before], polygon[first], d[first], plane),
+        ]
+    return polygon
 
 
 def limit(value, low, high):

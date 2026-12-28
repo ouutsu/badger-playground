@@ -87,7 +87,7 @@ class Triangles(unittest.TestCase):
         finally:
             cube.PLANES = near_only
         self.assertEqual(
-            polygon, [BL, BR, (34_816, 57_344, 0, NEAR), (-34_816, 57_344, 0, NEAR)]
+            polygon, [(-34_816, 57_344, 0, NEAR), BL, BR, (34_816, 57_344, 0, NEAR)]
         )
         # It starts as wide as the bottom of the screen and widens upward: all 16 pixels.
         target = Target(4, 4, BLACK)
@@ -99,6 +99,52 @@ class Triangles(unittest.TestCase):
         behind = [(x, y, z, -w) for x, y, z, w in (TL, BL, TR)]
         self.assertEqual(target.triangle(behind, RED, skip_back=False), [])
         self.assertEqual(picture(target), ["...."] * 4)
+
+
+class ClipOnePlane(unittest.TestCase):
+    """The run rule alone, on one plane with d = x, away from the near plane's w rule."""
+
+    def cut(self, *xs):
+        planes, cube.PLANES = cube.PLANES, (lambda *p: 0, lambda x, y, z, w: x)
+        try:
+            return [p[:2] for p in cube.clip([(x, 10 * i, 0, 0) for i, x in enumerate(xs)])]
+        finally:
+            cube.PLANES = planes
+
+    def test_nothing_or_everything_outside(self):
+        self.assertEqual(self.cut(0, 1, 2), [(0, 0), (1, 10), (2, 20)])
+        self.assertEqual(self.cut(-1, -1, -1), [])
+
+    def test_one_outside(self):
+        self.assertEqual(self.cut(5, -5, 5), [(0, 15), (5, 20), (5, 0), (0, 5)])
+
+    def test_run_across_the_end(self):
+        self.assertEqual(self.cut(-5, 5, 5, -5), [(0, 5), (5, 10), (5, 20), (0, 25)])
+
+    def test_one_inside(self):
+        # The run wraps: it is points 2, 0. So the first cut goes toward point 0.
+        self.assertEqual(self.cut(-5, 5, -5), [(0, 5), (5, 10), (0, 15)])
+
+    def test_second_run_is_kept(self):
+        self.assertEqual(
+            self.cut(-1, 5, -5, 5), [(0, 25), (5, 30), (-1, 0), (5, 10), (0, 15)]
+        )
+
+    def test_tie_takes_the_lowest_index(self):
+        self.assertEqual(
+            self.cut(5, -5, 5, -5), [(0, 15), (5, 20), (-5, 30), (5, 0), (0, 5)]
+        )
+
+    def test_triangle_that_broke_the_old_rule(self):
+        polygon = cube.clip(
+            [
+                (48_828, 48_828, 16_277, 16_276),
+                (-15_619, -15_617, -29_502, -5_207),
+                (-19_631, 48_659, 7_080, 16_221),
+            ]
+        )
+        self.assertTrue(3 <= len(polygon) <= 9, polygon)
+        self.assertTrue(all(w >= NEAR for _, _, _, w in polygon))
 
 
 class FaceOn(unittest.TestCase):
