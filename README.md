@@ -10,4 +10,35 @@ Part of [Badger Engine](https://github.com/rctejon/badger), a pure-Rattle 3D gam
 
 ## Status
 
-Early stage: no code yet.
+Early stage: one spinning cube, 640 x 360, drawn on the CPU. [`SCENE.md`](SCENE.md) defines every pixel of it.
+
+| Path | What it is |
+|---|---|
+| `cube/` | `badger_cube`: `render(tick, target)` and the PPM format. Proved, total, with no IO |
+| `app/` | The program: `--ppm TICK` writes one picture, `--listen PORT [--ticks N]` shows it in a [window](https://github.com/rctejon/badger-window) |
+| `reference/` | The same picture from a separate Python program, as a second opinion |
+| `golden/` | The hashes of ticks 0, 37 and 100 |
+| `tools/` | The checks |
+
+## What is proved, and what is tested
+
+- **Proved**: `render` ends for every tick, with no panic and no overflow, and it can't read a clock, a file or a socket.
+  The pose is the one in `SCENE.md`. A PPM file has its header and then 3 bytes for each pixel.
+- **Tested**: the colours and the shape. The three pictures equal the reference's in every byte. The program's input and
+  output are tested too, not proved.
+
+## Checks (in the [Linux VM](https://github.com/rctejon/badger/tree/main/vm))
+
+The other Badger repos are looked for next to this one, or where `BADGER_MATH`, `BADGER_SOFTRENDER` and `BADGER_WINDOW` say.
+
+```
+tools/check.sh                   # the source rules, and every proof of badger_cube
+tools/build-app.sh ~/cube        # builds the program
+tools/runs.sh ~/cube             # 3 ticks, 10 runs each: one hash for each tick
+tools/golden.sh ~/cube           # the golden hashes, and every byte against the reference
+tools/test-listen.py ~/cube      # frames, a key press, and a window that closes and comes back
+tools/negative-control.sh        # three broken copies have to be caught
+```
+
+In a window, the tick goes up by one for each picture shown. The window may close and come back, and the cube goes on from
+the next tick.

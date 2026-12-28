@@ -13,7 +13,7 @@ ghost { from Rattle.badger_math.specs.Matrix use MatWithin, units };
 pub const WIDTH: u32 = 640;
 pub const HEIGHT: u32 = 360;
 
-/// 1.7: a screen two units high is this far from the eye.
+/// A screen two units high is this far from the eye: 17/10 of a unit.
 const FOCAL: i32 = 111_411;
 /// 1/16 of a unit, and 16 units.
 const NEAR: i32 = 4_096;
