@@ -1,7 +1,0 @@
-# E4 and E5: three runs each, all reported.
-bench/bin/e4
-bench/bin/e5
-bench/bin/e4
-bench/bin/e5
-bench/bin/e4
-bench/bin/e5

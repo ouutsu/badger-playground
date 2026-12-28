@@ -1,5 +1,5 @@
 #!/bin/bash
-# Real x86-64 machine: print the processor, stop if it has no AVX2, then run what bench/plan.txt lists.
+# Real x86-64 machine: print the processor, stop if it has no AVX2, then run what the plan file lists. Usage: bench/run.sh PLAN.
 # Each line of the plan is a shell command, run from the repo's root. Exit 0 only if all of them did.
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 2
@@ -11,5 +11,5 @@ bad=0
 while IFS= read -r line; do
   case $line in ''|\#*) continue ;; esac
   echo "=== $line"; bash -c "$line"; code=$?; echo "=== exit $code"; [ $code = 0 ] || bad=1
-done < bench/plan.txt
+done < "$1"
 exit $bad

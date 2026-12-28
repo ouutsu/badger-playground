@@ -5,9 +5,23 @@ on:
 permissions:
   contents: read
 jobs:
-  x86-64:
+  plans:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    outputs:
+      list: ${{ steps.list.outputs.list }}
+    steps:
+      - id: list
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/$GITHUB_REPOSITORY" "$GITHUB_SHA" && git checkout -q FETCH_HEAD
+          echo "list=$(ls bench/plans | jq -Rsc 'split("\n") | map(select(. != ""))')" >> "$GITHUB_OUTPUT"
+  x86-64:
+    needs: plans
+    strategy:
+      fail-fast: false
+      matrix:
+        plan: ${{ fromJSON(needs.plans.outputs.list) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - name: Get this commit
         run: |
@@ -15,4 +29,4 @@ jobs:
           git fetch -q --depth 1 "https://github.com/$GITHUB_REPOSITORY" "$GITHUB_SHA"
           git checkout -q FETCH_HEAD
       - name: Run
-        run: bench/run.sh
+        run: bench/run.sh "bench/plans/${{ matrix.plan }}"
