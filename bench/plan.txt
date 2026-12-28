@@ -1,3 +1,7 @@
-# E6: the Phase 1 cube program on real x86-64.
-tools/runs.sh bench/bin/cube
-tools/golden.sh bench/bin/cube
+# E4 and E5: three runs each, all reported.
+bench/bin/e4
+bench/bin/e5
+bench/bin/e4
+bench/bin/e5
+bench/bin/e4
+bench/bin/e5
