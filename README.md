@@ -11,6 +11,7 @@ Part of [Badger Engine](https://github.com/rctejon/badger), a pure-Rattle 3D gam
 ## Status
 
 Early stage: one spinning cube, 640 x 360, drawn on the CPU. [`SCENE.md`](SCENE.md) defines every pixel of it.
+Every proof of the cube checks, its three test pictures equal the reference's, and all three negative controls are caught.
 
 | Path | What it is |
 |---|---|
@@ -30,6 +31,8 @@ Early stage: one spinning cube, 640 x 360, drawn on the CPU. [`SCENE.md`](SCENE.
 ## Checks (in the [Linux VM](https://github.com/rctejon/badger/tree/main/vm))
 
 The other Badger repos are looked for next to this one, or where `BADGER_MATH`, `BADGER_SOFTRENDER` and `BADGER_WINDOW` say.
+
+Each one exits with 0 only if all of it passes.
 
 ```
 tools/check.sh                   # the source rules, and every proof of badger_cube
