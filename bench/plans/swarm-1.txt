@@ -1,0 +1,2 @@
+# Early look: only the move part exists, so the exit code is 1.
+bench/bin/swarm --bench
