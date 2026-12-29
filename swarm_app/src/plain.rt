@@ -2,8 +2,11 @@
 //! follow SWARM.md, and so a second opinion on the real one.
 
 use badger_math::Fx;
+use badger_swarm::fly::{glide, turn};
 use badger_swarm::picture::{PIXELS, clear, dot};
 use badger_swarm::scene::*;
+use badger_swarm::systems::{COLOUR, FLASHING, MARKED, PLACE, SPEED, Swarm};
+use badger_ecs::Value;
 
 pub struct Plain {
     pub tick: u32,
@@ -33,7 +36,8 @@ impl Plain {
     pub fn fly(&mut self) {
         let (places, speeds) = (self.places.as_flattened_mut(), self.speeds.as_flattened_mut());
         assert!(places.len() == speeds.len());
-        badger_swarm::fly::fly(places, speeds);
+        glide(places, speeds);
+        turn(speeds, places);
     }
 
     pub fn step(&mut self) {
@@ -96,4 +100,46 @@ impl Plain {
             }
         }
     }
+
+    /// Is this the same swarm? Gives the first slot that differs.
+    pub fn differs(&self, swarm: &Swarm) -> Option<u32> {
+        let (state, world) = (&swarm.state, swarm.state.world());
+        (0..SLOTS.max(world.slot_count())).find(|&slot| {
+            let k = slot as usize;
+            let Some(id) = world.entity_at(slot) else { return k >= self.alive.len() || self.alive[k] };
+            let Some((table, row)) = world.get(id) else { return true };
+            let (table, row) = (&world.tables()[table as usize], row as usize);
+            if row >= table.len() {
+                return true;
+            }
+            let flash = if self.flashing[k] == 0 { None } else { Some(Value::U32(self.flashing[k])) };
+            !(self.alive[k]
+                && table.get(row, PLACE) == Some(Value::Vec3(self.places[k]))
+                && table.get(row, SPEED) == Some(Value::Vec3(self.speeds[k]))
+                && table.get(row, COLOUR) == Some(Value::U32(self.colours[k]))
+                && table.get(row, FLASHING) == flash
+                && state.tags().test(MARKED, slot) == self.marked[k])
+        })
+    }
+}
+
+/// Runs both side by side, and compares every number of every entity after each tick.
+pub fn compare(ticks: u32) -> bool {
+    let (mut plain, mut swarm) = (Plain::new(), Swarm::new());
+    for tick in 0..=ticks {
+        if tick > 0 {
+            plain.step();
+            let report = swarm.step();
+            if !report.done {
+                println!("FAIL tick {tick}: the commit wasn't done");
+                return false;
+            }
+        }
+        if let Some(slot) = plain.differs(&swarm) {
+            println!("FAIL tick {tick}: slot {slot} differs from the plain lists");
+            return false;
+        }
+    }
+    println!("PASS {ticks} ticks: every number of every entity is the same as with plain lists");
+    true
 }

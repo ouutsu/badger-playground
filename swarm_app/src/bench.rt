@@ -1,14 +1,19 @@
 //! Times against the limits of Gate G2.
 
-use badger_swarm::fly::fly;
+use badger_ecs::tags::Tags;
+use badger_ecs::{Entity, Queue, Target, Value};
+use badger_math::{below, draw};
+use badger_swarm::scene::{SLOTS, colour, first_place, speed};
+use badger_swarm::systems::{FLASHING, MARKED, SYSTEMS, Swarm, fly, spawn};
 use std::fs;
 use std::hint::black_box;
 use std::time::Instant;
 
-use crate::plain::Plain;
+use crate::temporary_hash::Tree;
 
 const WARM_UP: usize = 50;
 const REPEATS: usize = 400;
+const MS: u64 = 1_000_000;
 
 /// The processor's own name, since GitHub's machines differ.
 pub fn processor() -> String {
@@ -52,18 +57,133 @@ pub fn verdict(name: &str, times: &[u64], unit: u64, unit_name: &str, limit: Opt
     good
 }
 
+/// One whole tick after the other, with the time of each part.
+fn whole_ticks() -> bool {
+    let mut swarm = Swarm::new();
+    let mut parts: Vec<Vec<u64>> = vec![Vec::new(); 5];
+    let mut good = true;
+    // From tick 40 on, as many flashes end as begin.
+    for i in 0..WARM_UP + REPEATS {
+        let start = Instant::now();
+        swarm.begin();
+        swarm.run(0);
+        let moved = start.elapsed().as_nanos() as u64;
+        (1..SYSTEMS).for_each(|system| swarm.run(system));
+        let asked = start.elapsed().as_nanos() as u64;
+        good &= swarm.commit().done;
+        let committed = start.elapsed().as_nanos() as u64;
+        black_box(Tree::of(&swarm.state).root);
+        let all = start.elapsed().as_nanos() as u64;
+        if i >= WARM_UP {
+            for (part, time) in [all, moved, asked - moved, committed - asked, all - committed].iter().enumerate() {
+                parts[part].push(*time);
+            }
+        }
+    }
+    parts.iter_mut().for_each(|it| it.sort());
+    let good = verdict("whole tick", &parts[0], MS, "ms", Some(4_000_000)) && good;
+    for (part, name) in ["  of it: move", "  of it: the other five systems", "  of it: commit", "  of it: hash (temporary, no cache)"].iter().enumerate() {
+        verdict(name, &parts[part + 1], MS, "ms", None);
+    }
+    good
+}
+
+/// Commits of 1,000 changes to 100,000 entities: a component added, taken away, entities that join, and that leave.
+fn commits() -> bool {
+    let mut swarm = Swarm::new();
+    let mut times: Vec<Vec<u64>> = vec![Vec::new(); 4];
+    let mut good = true;
+    let mut queue = [Queue::new()];
+    for i in 0..(WARM_UP + REPEATS) as u32 {
+        // 1,000 slots, each in its own hundred.
+        let some: Vec<Target> = (0..1000)
+            .filter_map(|k| {
+                let slot = k * 100 + below(draw(5, i as u64, k as u64), 99);
+                swarm.state.world().entity_at(slot).or(swarm.state.world().entity_at(slot + 1))
+            })
+            .map(Target::Live)
+            .collect();
+        good &= some.len() == 1000;
+        for kind in 0..4 {
+            for (k, id) in (0..1000).zip(&some) {
+                match kind {
+                    0 => queue[0].insert(*id, FLASHING, Value::U32(i)),
+                    1 => queue[0].remove(*id, FLASHING),
+                    2 => spawn(&mut queue[0], first_place(k), speed(i, k), colour(k)),
+                    _ => queue[0].despawn(*id),
+                }
+            }
+            let start = Instant::now();
+            let report = swarm.state.commit(&mut queue, i as u64);
+            let time = start.elapsed().as_nanos() as u64;
+            good &= report.done && report.skipped == 0;
+            if i as usize >= WARM_UP {
+                times[kind].push(time);
+            }
+        }
+    }
+    for (kind, name) in ["add a component", "take a component away", "join", "leave"].iter().enumerate() {
+        times[kind].sort();
+        good &= verdict(&format!("commit of 1,000: {name}"), &times[kind], MS, "ms", Some(1_000_000));
+    }
+    if !good {
+        println!("FAIL: a commit skipped a command, or a limit was missed");
+    }
+    good
+}
+
+/// Nanoseconds for one tag: put into the queue, and done by the commit. Each run does all entities.
+fn tags() -> bool {
+    let mut swarm = Swarm::new();
+    let ids: Vec<Entity> = (0..SLOTS).filter_map(|slot| swarm.state.world().entity_at(slot)).collect();
+    let mut queue = [Queue::new()];
+    let mut on = false;
+    let mut good = true;
+    let mut direct = Tags::new(1);
+    let whole = timed(|| {
+        on = !on;
+        for id in &ids {
+            queue[0].tag(Target::Live(*id), MARKED, on);
+        }
+        good &= swarm.state.commit(&mut queue, 1).skipped == 0;
+    });
+    let alone = timed(|| {
+        on = !on;
+        for id in &ids {
+            direct.set(MARKED, id.index, on);
+        }
+        black_box(&mut direct);
+    });
+    // Thousandths of a ns, so that the average keeps its digits.
+    let each = |times: Vec<u64>| -> Vec<u64> { times.iter().map(|it| it * 1000 / ids.len() as u64).collect() };
+    let passed = verdict("toggle a tag: queue and commit", &each(whole), 1000, "ns", Some(20_000));
+    verdict("  of it: the bit alone", &each(alone), 1000, "ns", None);
+    passed && good
+}
+
 pub fn bench() -> bool {
     println!("processor: {}", processor());
-    let mut world = Plain::new();
-    let times = timed(|| {
-        let places = black_box(world.places.as_flattened_mut());
-        let speeds = black_box(world.speeds.as_flattened_mut());
-        assert!(places.len() == speeds.len());
-        fly(places, speeds);
+    println!("{REPEATS} runs after {WARM_UP} to warm up. The median decides.");
+    let mut swarm = Swarm::new();
+    let mut tick = 0;
+    let tables: Vec<u32> = swarm.steady().to_vec();
+    let moved = timed(|| {
+        tick += 1;
+        fly(black_box(&mut swarm.state), &tables, tick);
     });
-    verdict("move everything (plain slices, all slots)", &times, 1_000_000, "ms", Some(200_000));
-    for name in ["whole tick", "commit of 1,000", "toggle a tag", "hash 3 MB"] {
-        println!("{name}: not run");
-    }
-    false
+    let first = verdict("move everything", &moved, MS, "ms", Some(200_000));
+    let second = whole_ticks();
+    let third = commits();
+    let fourth = tags();
+    let mut bytes = 0;
+    let hashed = timed(|| {
+        let tree = Tree::of(black_box(&swarm.state));
+        bytes = tree.bytes;
+        black_box(tree.root);
+    });
+    println!("hash: {} kB in each run", bytes / 1000);
+    let fifth = verdict("hash 3 MB (temporary code)", &hashed, MS, "ms", Some(1_000_000)) && bytes >= 3_000_000;
+    let good = first && second && third && fourth && fifth;
+    println!("{}", if good { "PASS: every limit is met" } else { "FAIL: a limit is missed" });
+    good
 }

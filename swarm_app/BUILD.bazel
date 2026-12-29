@@ -4,6 +4,8 @@ rattle_binary(
     name = "badger_swarm_app",
     o3 = True,
     deps = [
+        "//badger_core:badger_core",
+        "//badger_ecs:badger_ecs",
         "//badger_math:badger_math",
         "//badger_swarm:badger_swarm",
         "//badger_window_shell",

@@ -1,0 +1,347 @@
+//! The state must depend on what is in it, and not on how it came to be.
+
+use badger_ecs::{CellsMut, Queue, Shape, State, Target, Value};
+use badger_math::{Fx, below, draw};
+use badger_swarm::scene::RUN;
+use badger_swarm::systems::{COLOUR, FLASHING, PLACE, SPEED, SYSTEMS, Swarm};
+
+use crate::temporary_hash::{Tree, differences, hex};
+
+/// Entities of the small world that is built in three ways, and its components.
+const ALL: u32 = 20_000;
+const PLACE_OF: u32 = 0;
+const SIZE: u32 = 1;
+const NUMBER: u32 = 2;
+const PARENT: u32 = 3;
+const EXTRA: u32 = 4;
+const TAGS: u32 = 3;
+
+fn random(purpose: u64, n: u32, limit: u32) -> u32 {
+    assert!(limit > 0);
+    below(draw(77, purpose, n as u64), limit)
+}
+
+/// What the finished world has in slot k.
+struct Wanted {
+    gone: bool,
+    place: Option<Value>,
+    size: Option<Value>,
+    number: Value,
+    parent: Option<u32>,
+    tags: [bool; 3],
+    rare: Option<Value>,
+    pair: Option<u32>,
+}
+
+fn wanted(k: u32) -> Wanted {
+    let gone = |k: u32| k % 7 == 3;
+    let some = |purpose: u64| Fx::from_raw(random(purpose, k, 1_000_000) as i32 - 500_000);
+    // A parent has a lower slot, so there is no loop.
+    let parent = random(1, k, k.max(1));
+    let partner = random(2, k, ALL);
+    Wanted {
+        gone: gone(k),
+        place: if random(3, k, 4) != 0 { Some(Value::Vec3([some(4), some(5), some(6)])) } else { None },
+        size: if random(7, k, 2) == 0 { Some(Value::Fx(some(8))) } else { None },
+        number: Value::U32(random(9, k, 1000)),
+        parent: if k > 0 && !gone(parent) && random(10, k, 3) == 0 { Some(parent) } else { None },
+        tags: [random(11, k, 2) == 0, random(12, k, 50) == 0, false],
+        rare: if random(13, k, 20) == 0 { Some(Value::Fx(some(14))) } else { None },
+        pair: if !gone(partner) && random(15, k, 10) == 0 { Some(partner) } else { None },
+    }
+}
+
+struct Builder {
+    state: State,
+    queue: Queue,
+    tick: u64,
+    good: bool,
+}
+
+impl Builder {
+    fn new() -> Builder {
+        let shapes = [Shape::Vec3, Shape::Fx, Shape::U32, Shape::Link, Shape::Vec4];
+        Builder { state: State::new(&shapes, TAGS, &[Shape::Fx], Some(PARENT)), queue: Queue::new(), tick: 0, good: true }
+    }
+
+    fn commit(&mut self) {
+        self.tick += 1;
+        let report = self.state.commit(std::slice::from_mut(&mut self.queue), self.tick);
+        self.good &= report.done && report.skipped == 0;
+    }
+
+    fn live(&self, k: u32) -> Target {
+        Target::Live(self.state.world().entity_at(k).expect("this entity is alive"))
+    }
+
+    fn insert(&mut self, target: Target, component: u32, value: Option<Value>) {
+        if let Some(value) = value {
+            self.queue.insert(target, component, value);
+        }
+    }
+
+    /// What only makes sense once everybody is there: links, pairs and rare data, in the order of `slots`.
+    fn relations(&mut self, slots: &[u32]) {
+        for &k in slots {
+            let it = wanted(k);
+            if it.gone {
+                continue;
+            }
+            let me = self.live(k);
+            if let Some(parent) = it.parent {
+                self.queue.link(me, self.live(parent));
+            }
+            if let Some(partner) = it.pair {
+                self.queue.pair(me, self.live(partner));
+            }
+            if let Some(value) = it.rare {
+                self.queue.set_rare(me, 0, value);
+            }
+        }
+    }
+}
+
+fn tags(queue: &mut Queue, target: Target, tags: [bool; 3]) {
+    for (k, on) in tags.iter().enumerate() {
+        if *on {
+            queue.tag(target, k as u32, true);
+        }
+    }
+}
+
+/// Everything at once, in slot order.
+fn at_once() -> Builder {
+    let mut b = Builder::new();
+    for k in 0..ALL {
+        let it = wanted(k);
+        let new = b.queue.spawn();
+        b.insert(new, PLACE_OF, it.place);
+        b.insert(new, SIZE, it.size);
+        b.insert(new, NUMBER, Some(it.number));
+        if !it.gone {
+            tags(&mut b.queue, new, it.tags);
+        }
+    }
+    b.commit();
+    for k in (0..ALL).filter(|k| wanted(*k).gone) {
+        b.queue.despawn(b.live(k));
+    }
+    let slots: Vec<u32> = (0..ALL).collect();
+    b.relations(&slots);
+    b.commit();
+    b
+}
+
+/// First empty entities, in many commits. Then one component after the other, from the last slot to the first, with
+/// a wrong value before the right one.
+fn piece_by_piece() -> Builder {
+    let mut b = Builder::new();
+    for _ in 0..ALL / 1000 {
+        for _ in 0..1000 {
+            b.queue.spawn();
+        }
+        b.commit();
+    }
+    for component in [NUMBER, SIZE, PLACE_OF] {
+        for right in [false, true] {
+            for k in (0..ALL).rev() {
+                let it = wanted(k);
+                let value = [it.place, it.size, Some(it.number)][component as usize];
+                let target = b.live(k);
+                b.insert(target, component, value.map(|value| if right { value } else { value.shape().zero() }));
+            }
+            b.commit();
+        }
+    }
+    for k in (0..ALL).filter(|k| wanted(*k).gone).rev() {
+        b.queue.despawn(b.live(k));
+        if k % 1000 < 7 {
+            b.commit();
+        }
+    }
+    b.commit();
+    let slots: Vec<u32> = (0..ALL).rev().collect();
+    for &k in slots.iter().filter(|k| !wanted(**k).gone) {
+        let target = b.live(k);
+        tags(&mut b.queue, target, wanted(k).tags);
+    }
+    b.relations(&slots);
+    b.commit();
+    b
+}
+
+/// Everybody gets everything, then a lot is taken away again: components, tags, links, rare data and pairs.
+fn too_much() -> Builder {
+    let mut b = Builder::new();
+    for k in 0..ALL {
+        let new = b.queue.spawn();
+        b.queue.insert(new, EXTRA, Value::Vec4([Fx::ONE; 4]));
+        b.queue.insert(new, PLACE_OF, wanted(k).place.unwrap_or(Shape::Vec3.zero()));
+        b.queue.insert(new, SIZE, wanted(k).size.unwrap_or(Shape::Fx.zero()));
+        b.queue.insert(new, NUMBER, wanted(k).number);
+        for tag in 0..TAGS {
+            b.queue.tag(new, tag, true);
+        }
+        b.queue.set_rare(new, 0, Value::Fx(Fx::ONE));
+        if k > 0 {
+            b.queue.link(new, Target::New(k - 1));
+            b.queue.pair(new, Target::New(0));
+        }
+    }
+    b.commit();
+    // A link first has to go, or the whole chain below an entity would go with it.
+    for k in 1..ALL {
+        b.queue.unlink(b.live(k));
+    }
+    b.commit();
+    // An order that is neither up nor down: 7919 has no factor in common with 20,000.
+    let slots: Vec<u32> = (0..ALL).map(|k| (k * 7919) % ALL).collect();
+    for part in slots.chunks(3000) {
+        for &k in part {
+            let (it, me) = (wanted(k), b.live(k));
+            if it.gone {
+                b.queue.despawn(me);
+                continue;
+            }
+            b.queue.remove(me, EXTRA);
+            if it.place.is_none() {
+                b.queue.remove(me, PLACE_OF);
+            }
+            if it.size.is_none() {
+                b.queue.remove(me, SIZE);
+            }
+            for (tag, on) in it.tags.iter().enumerate() {
+                b.queue.tag(me, tag as u32, *on);
+            }
+            b.queue.clear_rare(me, 0);
+        }
+        b.commit();
+    }
+    b.relations(&slots);
+    b.commit();
+    b
+}
+
+fn say(good: bool, what: &str) -> bool {
+    println!("{} {what}", if good { "PASS" } else { "FAIL" });
+    good
+}
+
+fn three_histories() -> bool {
+    let all = [("at once", at_once()), ("piece by piece", piece_by_piece()), ("too much first", too_much())];
+    let trees: Vec<Tree> = all.iter().map(|it| Tree::of(&it.1.state)).collect();
+    for ((name, b), tree) in all.iter().zip(&trees) {
+        println!(
+            "  {name:<16} {} after {} commits, {} tables",
+            hex(tree.root),
+            b.tick,
+            b.state.world().tables().len()
+        );
+    }
+    let same = trees.iter().all(|it| it.root == trees[0].root);
+    for leaf in trees[1..].iter().flat_map(|it| differences(&trees[0], it)).take(3) {
+        println!("  differs: {leaf:?}");
+    }
+    let good = all.iter().all(|it| it.1.good);
+    say(same && good, &format!("one world of {ALL} slots, built by three histories, has one hash"))
+}
+
+/// All six systems, in an order that `n` gives.
+fn order(n: u32) -> [usize; SYSTEMS] {
+    let mut all = [0, 1, 2, 3, 4, 5];
+    for i in (1..SYSTEMS).rev() {
+        all.swap(i, random(20 + i as u64, n, i as u32 + 1) as usize);
+    }
+    all
+}
+
+fn shuffled(ticks: u32) -> bool {
+    let mut one = Swarm::new();
+    let mut backward = Swarm::new();
+    let mut random = Swarm::new();
+    let mut good = true;
+    for tick in 1..=ticks {
+        good &= one.step().done;
+        backward.begin();
+        (0..SYSTEMS).rev().for_each(|system| backward.run(system));
+        good &= backward.commit().done;
+        random.begin();
+        order(tick).iter().for_each(|system| random.run(*system));
+        good &= random.commit().done;
+        let trees = [Tree::of(&one.state), Tree::of(&backward.state), Tree::of(&random.state)];
+        for other in &trees[1..] {
+            if other.root != trees[0].root {
+                println!("  tick {tick} differs first at {:?}", differences(&trees[0], other).first());
+                return say(false, "the six systems give one hash in any order");
+            }
+        }
+        if tick == ticks {
+            println!("  tick {tick}: {}", hex(trees[0].root));
+        }
+    }
+    say(good, &format!("the six systems in order, backward and shuffled anew each tick: one hash at each of {ticks} ticks"))
+}
+
+/// Changes one bit of a number of one column.
+fn flip(state: &mut State, table: u32, component: u32, row: usize, axis: usize, bit: u32) {
+    let turned = |it: Fx| Fx::from_raw(it.raw() ^ 1 << bit);
+    match state.write(table, component, 0) {
+        Some(CellsMut::Vec3(all)) => all[row][axis] = turned(all[row][axis]),
+        Some(CellsMut::U32(all)) => all[row] ^= 1 << bit,
+        Some(CellsMut::Fx(_)) | Some(CellsMut::Vec4(_)) | Some(CellsMut::Link(_)) | None => panic!("the swarm has no such column"),
+    }
+}
+
+fn flipped_bits() -> bool {
+    let mut swarm = Swarm::new();
+    for _ in 0..3 {
+        swarm.step();
+    }
+    let before = Tree::of(&swarm.state);
+    let mut good = true;
+    let mut n = 0;
+    for table in 0..swarm.state.world().tables().len() as u32 {
+        let (mask, rows) = {
+            let it = &swarm.state.world().tables()[table as usize];
+            (it.mask(), it.len() as u32)
+        };
+        for component in [PLACE, SPEED, COLOUR, FLASHING] {
+            if rows == 0 || mask >> component & 1 == 0 {
+                continue;
+            }
+            for _ in 0..4 {
+                n += 1;
+                let (row, axis, bit) = (random(30, n, rows) as usize, random(31, n, 3) as usize, random(32, n, 32));
+                flip(&mut swarm.state, table, component, row, axis, bit);
+                let after = Tree::of(&swarm.state);
+                let found = differences(&before, &after);
+                let right = after.root != before.root
+                    && found.len() == 1
+                    && (found[0].part, found[0].mask, found[0].column, found[0].block) == (1, mask, component, row as u32 / 1024);
+                if !right {
+                    println!("  bit {bit} of row {row}, component {component}, components {mask:#x}: found {found:?}");
+                }
+                good &= right;
+                flip(&mut swarm.state, table, component, row, axis, bit);
+            }
+        }
+    }
+    good &= Tree::of(&swarm.state).root == before.root;
+    let tree_of_tag = {
+        // And one tag, which is in no table.
+        let id = swarm.state.world().entity_at(5 * RUN).expect("this slot has an entity");
+        let on = swarm.state.tags().test(0, id.index);
+        let mut queue = Queue::new();
+        queue.tag(Target::Live(id), 0, !on);
+        swarm.state.commit(&mut [queue], 4);
+        Tree::of(&swarm.state)
+    };
+    let found = differences(&before, &tree_of_tag);
+    good &= found.len() == 1 && found[0].part == 2 && tree_of_tag.root != before.root;
+    say(good && n == 28, &format!("each of {n} flipped bits is traced to its table, component and block, and a tag to the tags"))
+}
+
+pub fn histories() -> bool {
+    let results = [three_histories(), shuffled(40), flipped_bits()];
+    results.iter().all(|it| *it)
+}
