@@ -64,10 +64,11 @@ class Swarm:
                 continue
             for a in range(3):
                 v = speeds[a]
-                p = clamp(place[a] + clamp(v * DT >> 16))
-                if abs(p) > BOX:
-                    p, speeds[a] = BOX if p > 0 else -BOX, clamp(-v)
-                place[a] = p
+                p = place[a] = max(-BOX, min(BOX, clamp(place[a] + clamp(v * DT >> 16))))
+                if p == BOX:
+                    speeds[a] = -abs(v)
+                elif p == -BOX:
+                    speeds[a] = clamp(abs(v))
 
     def step(self):
         self.tick += 1

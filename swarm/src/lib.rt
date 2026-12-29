@@ -1,6 +1,7 @@
 //! The swarm of `SWARM.md`: 100,000 dots that fly in a box, and the picture of them.
 //!
-//! `scene` has its numbers and its random choices, `fly` moves the dots, and `picture` draws them.
+//! `scene` has its numbers and its random choices, `fly` moves the dots, `systems` runs a tick on badger-ecs,
+//! and `picture` draws it.
 
 #![targets("x86_64-linux")]
 #![total]
@@ -8,3 +9,4 @@
 pub mod fly;
 pub mod picture;
 pub mod scene;
+pub mod systems;

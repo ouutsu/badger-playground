@@ -1,10 +1,13 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from Rattle.badger_swarm.crate.given use fly-fly-given
-from Rattle.badger_swarm.specs use Progress
+from Rattle.badger_swarm.crate.given use fly-glide-given, fly-turn-given
+from Rattle.badger_swarm.specs use Progress, place_after, speed_after
 
-abbrev pub fly-fly {𝓁} : fly-fly-given {𝓁, _}
-fly-fly = record {
-  loop-i = λ now. Progress now.args.places.old now.args.speeds.old now.places.old now.speeds.old now.i;
+abbrev pub fly-glide {𝓁} : fly-glide-given {𝓁, _}
+fly-glide = record { loop-i = λ now. Progress place_after now.args.places.old now.speeds.now now.places.old now.i; }
+
+abbrev pub fly-turn {𝓁} : fly-turn-given {𝓁, _}
+fly-turn = record {
+  loop-i = λ now. Progress (λ v p. speed_after p v) now.args.speeds.old now.places.now now.speeds.old now.i;
 }

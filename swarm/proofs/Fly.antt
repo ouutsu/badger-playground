@@ -3,60 +3,68 @@ mod Fly ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌, ◌<◌
 from Rattle.badger_swarm.crate.needs use
-    fly-fly-loop-i-preserved-goal, fly-fly-returns-clause-flown-goal, fly-fly-returns-clause-inside-goal
-from Rattle.badger_swarm.specs use AllFlown, Progress, Within, ahead, landed, turned, wall
+    fly-glide-loop-i-preserved-goal, fly-glide-returns-clause-done-goal, fly-glide-returns-clause-inside-goal,
+    fly-turn-loop-i-preserved-goal, fly-turn-returns-clause-done-goal
+from Rattle.badger_swarm.specs use AllAfter, Progress, Within, ahead, held, place_after, wall
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_set_other, at_set_same, has_some, same_or_not
 from RattleIntegers.Integer use ℤ
 from native.List use get_elem?, length, set
 from std.List use List
 from std.Logic use inl, inr, ◌≢◌
 from std.Option use some
-from std.Path use ap, sym, ◌∙◌, ◌≡◌, subst
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
 
--- One turn of the loop in `fly` writes number i of both lists. Those before it stay done, and those after it untouched.
-grows : {p v p' v' : ℤ} {places speeds nows then : List ℤ} {i next : ℕ}
-    → Progress places speeds nows then i
-    → get_elem? nows i ≡ some p → get_elem? then i ≡ some v → p' ≡ landed (ahead p v) → v' ≡ turned (ahead p v) v → next ≡ i + 1
-    → Progress places speeds (set nows i p') (set then i v') next
-grows {p'} {v'} {nows} {then} {i} (done, rest) at_p at_v is_p is_v is_next =
-    ( (λ k q w below at_q at_w. elim (same_or_not k i) [
+-- ---- Any loop that writes the next number at i, and then goes to i + 1, does them all.
+
+grows : {next : ℤ → ℤ → ℤ} {x y new : ℤ} {old other now : List ℤ} {i then : ℕ}
+    → Progress next old other now i
+    → get_elem? now i ≡ some x → get_elem? other i ≡ some y → new ≡ next x y → then ≡ i + 1
+    → Progress next old other (set now i new) then
+grows {next} {x} {y} {new} {now} {i} (done, rest) at_x at_y is_new is_then =
+    ( (λ k x' y' below at_x' at_y'. elim (same_or_not k i) [
         | inl same ↦
-            let here = at_set_same nows i p' (at_bound nows i at_p) in
-            let there = at_set_same then i v' (at_bound then i at_v) in
-            grind only (same, here, there, at_p, at_q, at_v, at_w, rest i, is_p, is_v)
+            let here = at_set_same now i new (at_bound now i at_x) in
+            grind only (same, here, at_x, at_x', at_y, at_y', rest i, is_new)
         | inr other ↦
-            let before = done k q w (omega only (below, is_next, other)) at_q at_w in
-            (at_set_other nows i k p' other ∙ before.0, at_set_other then i k v' other ∙ before.1)
+            at_set_other now i k new other ∙ done k x' y' (omega only (below, is_then, other)) at_x' at_y'
       ])
-    , λ k past.
-        let other : k ≢ i = λ same. omega only (past, is_next, same) in
-        let same = rest k (omega only (past, is_next)) in
-        (at_set_other nows i k p' other ∙ same.0, at_set_other then i k v' other ∙ same.1))
+    , λ k past. at_set_other now i k new (λ same. omega only (past, is_then, same)) ∙ rest k (omega only (past, is_then)))
 
-pub fly-fly-loop-i-preserved {𝓁} : fly-fly-loop-i-preserved-goal {𝓁}
-fly-fly-loop-i-preserved known =
-    grows known.loop-i.invariant known.element-places.is known.element-speeds.is grind_qf grind_qf grind_qf
+ends : {next : ℤ → ℤ → ℤ} {old other now after : List ℤ} {n : ℕ}
+    → Progress next old other now n → length old ≤ n → length after ≡ length old → after ≡ now
+    → AllAfter next old other after
+ends (done, _) all long is_now =
+    (long, λ i x y at_x at_y. ap (λ l. get_elem? l i) is_now
+      ∙ done i x y (omega only (at_bound _ i at_x, all)) at_x at_y)
 
-pub fly-fly-returns-clause-flown {𝓁} : fly-fly-returns-clause-flown-goal {𝓁}
-fly-fly-returns-clause-flown known =
-    ( grind_qf, grind_qf
-    , λ i p v at_p at_v.
-        let done = known.loop-i.invariant.0 i p v (omega only (at_bound _ i at_p, known.loop-i-test.is, known.len.ensures.value)) at_p at_v in
-        (ap (λ l. get_elem? l i) known.end-places ∙ done.0, ap (λ l. get_elem? l i) known.end-speeds ∙ done.1))
+pub fly-glide-loop-i-preserved {𝓁} : fly-glide-loop-i-preserved-goal {𝓁}
+fly-glide-loop-i-preserved known =
+    grows known.loop-i.invariant known.element-places.is known.element-speeds.is grind_qf grind_qf
 
--- Wherever a coordinate would be, it lands between the walls.
-landed_inside : (p : ℤ) → Within wall (landed p)
-landed_inside p = grind_qf
+pub fly-glide-returns-clause-done {𝓁} : fly-glide-returns-clause-done-goal {𝓁}
+fly-glide-returns-clause-done known = ends known.loop-i.invariant grind_qf grind_qf known.end-places
 
-all_inside : {places speeds places' speeds' : List ℤ} → length places ≡ length speeds
-    → AllFlown places speeds places' speeds' → (i : ℕ) (x : ℤ) → get_elem? places' i ≡ some x → Within wall x
-all_inside {places} {speeds} {places'} same (long, _, each) i x at_x =
-    let below = at_bound places' i at_x in
-    let (p, at_p) = has_some places i (omega only (below, long)) in
-    let (v, at_v) = has_some speeds i (omega only (below, long, same)) in
-    let there = (each i p v at_p at_v).0 in
-    let inside = landed_inside (ahead p v) in
+pub fly-turn-loop-i-preserved {𝓁} : fly-turn-loop-i-preserved-goal {𝓁}
+fly-turn-loop-i-preserved known =
+    grows known.loop-i.invariant known.element-speeds.is known.element-places.is grind_qf grind_qf
+
+pub fly-turn-returns-clause-done {𝓁} : fly-turn-returns-clause-done-goal {𝓁}
+fly-turn-returns-clause-done known = ends known.loop-i.invariant grind_qf grind_qf known.end-speeds
+
+-- ---- Wherever a coordinate would be, it ends between the walls.
+
+held_inside : (p : ℤ) → Within wall (held wall p)
+held_inside p = grind_qf
+
+all_inside : {old other new : List ℤ} → length old ≡ length other
+    → AllAfter place_after old other new → (i : ℕ) (x : ℤ) → get_elem? new i ≡ some x → Within wall x
+all_inside {old} {other} {new} same (long, each) i x at_x =
+    let below = at_bound new i at_x in
+    let (p, at_p) = has_some old i (omega only (below, long)) in
+    let (v, at_v) = has_some other i (omega only (below, long, same)) in
+    let there = each i p v at_p at_v in
+    let inside = held_inside (ahead p v) in
     grind only (there, at_x, inside)
 
-pub fly-fly-returns-clause-inside {𝓁} : fly-fly-returns-clause-inside-goal {𝓁}
-fly-fly-returns-clause-inside known = all_inside known.requires.same (fly-fly-returns-clause-flown known)
+pub fly-glide-returns-clause-inside {𝓁} : fly-glide-returns-clause-inside-goal {𝓁}
+fly-glide-returns-clause-inside known = all_inside known.requires.same (fly-glide-returns-clause-done known)

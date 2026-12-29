@@ -47,26 +47,29 @@ held limit p = least (greatest p (neg_ℤ limit)) limit
 abbrev pub ahead : (p v : ℤ) → ℤ
 ahead p v = clamp (p +ℤ clamp (product v (pos 1092)))
 
--- A coordinate that would be past a wall stops at it,
-abbrev pub landed : ℤ → ℤ
-landed p = held wall p
+-- A wall stops it.
+abbrev pub place_after : (p v : ℤ) → ℤ
+place_after p v = held wall (ahead p v)
 
--- and then its speed `v` points the other way.
-abbrev pub turned : (p v : ℤ) → ℤ
-turned p v = cond (ltb_ℤ wall p) (clamp (neg_ℤ v)) (cond (ltb_ℤ p (neg_ℤ wall)) (clamp (neg_ℤ v)) v)
+-- The speed of a coordinate that is at `p` now: at the upper wall it points down, and at the lower one up.
+abbrev pub speed_after : (p v : ℤ) → ℤ
+speed_after p v =
+    cond (ltb_ℤ p wall)
+      (cond (ltb_ℤ (neg_ℤ wall) p) v (clamp (pos (magnitude v))))
+      (neg_ℤ (pos (magnitude v)))
 
-abbrev pub AllFlown : (places speeds places' speeds' : List ℤ) → Type 0
-AllFlown places speeds places' speeds' =
-    (length places' ≡ length places) × (length speeds' ≡ length speeds)
-    × ((i : ℕ) (p v : ℤ) → get_elem? places i ≡ some p → get_elem? speeds i ≡ some v
-       → (get_elem? places' i ≡ some (landed (ahead p v))) × (get_elem? speeds' i ≡ some (turned (ahead p v) v)))
+-- Each number x of a list is now `next x y`, where y is the one at its place in the other list.
+abbrev pub AllAfter : (next : ℤ → ℤ → ℤ) (old other new : List ℤ) → Type 0
+AllAfter next old other new =
+    (length new ≡ length old)
+    × ((i : ℕ) (x y : ℤ) → get_elem? old i ≡ some x → get_elem? other i ≡ some y → get_elem? new i ≡ some (next x y))
 
 -- Halfway through: the first `n` are done, and the rest are as they were.
-abbrev pub Progress : (places speeds places' speeds' : List ℤ) (n : ℕ) → Type 0
-Progress places speeds places' speeds' n =
-    ((k : ℕ) (p v : ℤ) → k < n → get_elem? places k ≡ some p → get_elem? speeds k ≡ some v
-       → (get_elem? places' k ≡ some (landed (ahead p v))) × (get_elem? speeds' k ≡ some (turned (ahead p v) v)))
-    × ((k : ℕ) → n ≤ k → (get_elem? places' k ≡ get_elem? places k) × (get_elem? speeds' k ≡ get_elem? speeds k))
+abbrev pub Progress : (next : ℤ → ℤ → ℤ) (old other now : List ℤ) (n : ℕ) → Type 0
+Progress next old other now n =
+    ((k : ℕ) (x y : ℤ) → k < n → get_elem? old k ≡ some x → get_elem? other k ≡ some y
+       → get_elem? now k ≡ some (next x y))
+    × ((k : ℕ) → n ≤ k → get_elem? now k ≡ get_elem? old k)
 
 -- The picture ----------------------------------------------------------------
 

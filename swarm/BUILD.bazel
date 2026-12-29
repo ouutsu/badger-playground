@@ -3,5 +3,8 @@ load("@rattle//bazel:rules.bzl", "rattle_library")
 rattle_library(
     name = "badger_swarm",
     visibility = ["//visibility:public"],
-    deps = ["//badger_math:badger_math"],
+    deps = [
+        "//badger_ecs:badger_ecs",
+        "//badger_math:badger_math",
+    ],
 )

@@ -56,8 +56,9 @@ So it is at most 2 units a second, and slow is more common than fast: a cloud of
 `tick` is the number of the new tick: the first one is 1. The systems run in this order. All of them see the world as it was before
 the tick, but for the places and speeds, which only the first one uses. What the others ask for happens at the end, in the same order.
 
-1. **Fly.** For each coordinate p with its speed v: `p = clamp(p + clamp(floor(v * DT / 65536)))`. If that is past a wall, so above `BOX`
-   or below `-BOX`, then p stops at that wall and `v = clamp(-v)`.
+1. **Fly.** For each coordinate p with its speed v: `p = clamp(p + clamp(floor(v * DT / 65536)))`, and a wall stops it: above `BOX` it
+   becomes `BOX`, and below `-BOX` it becomes `-BOX`. Then the speed of a coordinate that is at a wall points away from it: at `BOX`,
+   `v = -abs(v)`, and at `-BOX`, `v = clamp(abs(v))`.
 2. **Leave.** For k = 0 to 499, take slot `201 k + below(D(tick, 2, k), 201)`. If no entity is in it, take the next slot, or `201 k` after
    `201 k + 200`. Despawn that entity. One slot in each run of 201 is empty, always, so exactly 500 entities go.
 3. **Join.** For k = 0 to 499, spawn an entity at fountain `k mod 8`, with `speed(tick, k)` and the colour of group `k mod 8`.
