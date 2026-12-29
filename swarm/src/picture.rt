@@ -1,0 +1,82 @@
+//! The picture of the dots, seen from the front of the box.
+
+use badger_math::Fx;
+
+use crate::scene::BOX;
+
+pub const WIDTH: u32 = 640;
+pub const HEIGHT: u32 = 360;
+/// Pixels in a picture.
+pub const PIXELS: usize = 230_400;
+
+const BACKGROUND: [u8; 4] = [24, 26, 32, 255];
+
+/// How far a coordinate is from the lower wall, in raw steps: 0 to 2^20. The dots are always in the box, but this
+/// doesn't rely on it.
+#[inline]
+fn from_wall(p: Fx) -> u32
+    ensures { (result ≡ specs.from_wall p) × (result ≤ 1048576) }
+{
+    let p = p.raw();
+    let held = if p < -BOX { -BOX } else if p > BOX { BOX } else { p };
+    (held + BOX) as u32
+}
+
+/// The column of pixels for this x, and the row for this y. Row 0 is the top one.
+#[inline]
+fn pixel(x: Fx, y: Fx) -> (u32, u32)
+    ensures column { (result.0 ≡ specs.column x) × (result.0 < 640) }
+    ensures row { (result.1 ≡ specs.row y) × (result.1 < 360) }
+{
+    let column = (from_wall(x) * WIDTH) >> 20;
+    let up = (from_wall(y) * HEIGHT) >> 20;
+    (if column < WIDTH { column } else { WIDTH - 1 }, if up < HEIGHT { HEIGHT - 1 - up } else { 0 })
+}
+
+/// One of a dot's red, green and blue: half as bright in the back half of the box, and lighter in a flash.
+#[inline]
+fn channel(c: u8, behind: bool, flash: bool) -> u8
+    ensures { result ≡ specs.channel c behind flash }
+{
+    let c = if behind { c / 2 } else { c };
+    if flash { 127 + c / 2 } else { c }
+}
+
+/// The background everywhere.
+pub fn clear(picture: &mut [[u8; 4]])
+    ensures { picture.new ≡ specs.replicate (length picture.old) (24 ∷ 26 ∷ 32 ∷ 255 ∷ []) }
+{
+    picture.fill(BACKGROUND);
+}
+
+/// Draws one dot over what is there. A big one also covers the next pixel to the right and the two below, as far as
+/// they are in the picture.
+#[inline]
+pub fn dot(picture: &mut [[u8; 4]], x: Fx, y: Fx, z: Fx, colour: u32, flash: bool, big: bool)
+    requires { length picture.old ≡ 360 * 640 }
+    ensures { picture.new ≡ specs.with_dot picture.old x y z colour flash big }
+{
+    let (column, row) = pixel(x, y);
+    let at = row as usize * WIDTH as usize + column as usize;
+    let behind = z.raw() < 0;
+    let rgba = [
+        channel((colour % 256) as u8, behind, flash),
+        channel((colour / 256 % 256) as u8, behind, flash),
+        channel((colour / 65_536 % 256) as u8, behind, flash),
+        255,
+    ];
+    picture[at] = rgba;
+    if big {
+        let right = column + 1 < WIDTH;
+        let below = row + 1 < HEIGHT;
+        if right {
+            picture[at + 1] = rgba;
+        }
+        if below {
+            picture[at + WIDTH as usize] = rgba;
+        }
+        if right && below {
+            picture[at + WIDTH as usize + 1] = rgba;
+        }
+    }
+}

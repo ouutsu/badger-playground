@@ -1,0 +1,107 @@
+from RattleGenerated.Prelude use pos, ℕ, ℤ, ◌-ℤ◌, ◌*ℤ◌, ◌+ℤ◌, ◌≤ℤ◌, cond
+from Prim.Native.Nat use ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.badger_math.specs use clamp, product
+from RattleIntegers.Integer use ltb_ℤ, magnitude, neg_ℤ
+from std.Bool use Bool
+from native.Bool use ltb
+from native.List use get_elem?, length, set
+from std.List use List, [], ◌∷◌
+from std.Option use some
+from std.Path use ◌≡◌
+
+pub from native.List use replicate
+
+-- Clauses see a number by its raw integer, in steps of 1/65536.
+
+-- The walls are 8 units from the middle, and no new speed is above 2 units a second.
+abbrev pub wall : ℤ
+wall = pos 524288
+
+abbrev pub fastest : ℤ
+fastest = pos 131072
+
+-- At most `limit` from zero.
+abbrev pub Within : ℤ → ℤ → Type 0
+Within limit a = (neg_ℤ limit ≤ℤ a) × (a ≤ℤ limit)
+
+-- Every number of a list is like this.
+abbrev pub Each : (ℤ → Type 0) → List ℤ → Type 0
+Each Good list = (i : ℕ) (x : ℤ) → get_elem? list i ≡ some x → Good x
+
+abbrev pub AllInside : List ℤ → Type 0
+AllInside list = Each (Within wall) list
+
+-- Flying ---------------------------------------------------------------------
+
+abbrev pub least : ℤ → ℤ → ℤ
+least a b = cond (ltb_ℤ b a) b a
+
+abbrev pub greatest : ℤ → ℤ → ℤ
+greatest a b = cond (ltb_ℤ a b) b a
+
+-- The nearest number from -limit to limit.
+abbrev pub held : (limit p : ℤ) → ℤ
+held limit p = least (greatest p (neg_ℤ limit)) limit
+
+-- Where a coordinate gets to in one tick of 1/60 second, before it looks at the walls.
+abbrev pub ahead : (p v : ℤ) → ℤ
+ahead p v = clamp (p +ℤ clamp (product v (pos 1092)))
+
+-- A coordinate that would be past a wall stops at it,
+abbrev pub landed : ℤ → ℤ
+landed p = held wall p
+
+-- and then its speed `v` points the other way.
+abbrev pub turned : (p v : ℤ) → ℤ
+turned p v = cond (ltb_ℤ wall p) (clamp (neg_ℤ v)) (cond (ltb_ℤ p (neg_ℤ wall)) (clamp (neg_ℤ v)) v)
+
+abbrev pub AllFlown : (places speeds places' speeds' : List ℤ) → Type 0
+AllFlown places speeds places' speeds' =
+    (length places' ≡ length places) × (length speeds' ≡ length speeds)
+    × ((i : ℕ) (p v : ℤ) → get_elem? places i ≡ some p → get_elem? speeds i ≡ some v
+       → (get_elem? places' i ≡ some (landed (ahead p v))) × (get_elem? speeds' i ≡ some (turned (ahead p v) v)))
+
+-- Halfway through: the first `n` are done, and the rest are as they were.
+abbrev pub Progress : (places speeds places' speeds' : List ℤ) (n : ℕ) → Type 0
+Progress places speeds places' speeds' n =
+    ((k : ℕ) (p v : ℤ) → k < n → get_elem? places k ≡ some p → get_elem? speeds k ≡ some v
+       → (get_elem? places' k ≡ some (landed (ahead p v))) × (get_elem? speeds' k ≡ some (turned (ahead p v) v)))
+    × ((k : ℕ) → n ≤ k → (get_elem? places' k ≡ get_elem? places k) × (get_elem? speeds' k ≡ get_elem? speeds k))
+
+-- The picture ----------------------------------------------------------------
+
+-- Raw steps from the lower wall, from 0 to 2^20.
+abbrev pub from_wall : ℤ → ℕ
+from_wall p = magnitude (held wall p +ℤ wall)
+
+abbrev pub column : ℤ → ℕ
+column x = let c = from_wall x * 640 / 1048576 in cond (ltb c 640) c 639
+
+-- Row 0 is the top one, and y points up.
+abbrev pub row : ℤ → ℕ
+row y = let up = from_wall y * 360 / 1048576 in cond (ltb up 360) (359 - up) 0
+
+abbrev pub channel : ℕ → (behind flash : Bool) → ℕ
+channel c behind flash = let c' = cond behind (c / 2) c in cond flash (127 + c' / 2) c'
+
+-- The four bytes of a dot at depth z.
+abbrev pub shown : (colour : ℕ) (z : ℤ) (flash : Bool) → List ℕ
+shown colour z flash =
+    let behind = ltb_ℤ z (pos 0) in
+    channel (colour % 256) behind flash
+      ∷ channel (colour / 256 % 256) behind flash
+      ∷ channel (colour / 65536 % 256) behind flash
+      ∷ 255 ∷ []
+
+-- Pixel (c, r) of a picture 640 wide gets this colour, if it is in the picture.
+abbrev pub painted : List (List ℕ) → (c r : ℕ) → List ℕ → List (List ℕ)
+painted picture c r rgba = cond (ltb c 640) (cond (ltb r 360) (set picture (r * 640 + c) rgba) picture) picture
+
+-- One pixel, or for a big dot four.
+abbrev pub with_dot : List (List ℕ) → (x y z : ℤ) (colour : ℕ) (flash big : Bool) → List (List ℕ)
+with_dot picture x y z colour flash big =
+    let c = column x in
+    let r = row y in
+    let rgba = shown colour z flash in
+    let one = painted picture c r rgba in
+    cond big (painted (painted (painted one (c + 1) r rgba) c (r + 1) rgba) (c + 1) (r + 1) rgba) one

@@ -65,10 +65,8 @@ class Swarm:
             for a in range(3):
                 v = speeds[a]
                 p = clamp(place[a] + clamp(v * DT >> 16))
-                if p > BOX:
-                    p, speeds[a] = max(2 * BOX - p, -BOX), -abs(v)
-                elif p < -BOX:
-                    p, speeds[a] = min(-2 * BOX - p, BOX), clamp(abs(v))
+                if abs(p) > BOX:
+                    p, speeds[a] = BOX if p > 0 else -BOX, clamp(-v)
                 place[a] = p
 
     def step(self):

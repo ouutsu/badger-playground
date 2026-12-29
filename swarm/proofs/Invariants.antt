@@ -1,0 +1,10 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.badger_swarm.crate.given use fly-fly-given
+from Rattle.badger_swarm.specs use Progress
+
+abbrev pub fly-fly {𝓁} : fly-fly-given {𝓁, _}
+fly-fly = record {
+  loop-i = λ now. Progress now.args.places.old now.args.speeds.old now.places.old now.speeds.old now.i;
+}

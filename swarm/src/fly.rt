@@ -1,0 +1,62 @@
+//! One tick of flying: every dot moves on, and turns round at a wall.
+//!
+//! A column of vectors is one long list of numbers here, and x, y and z have the same walls. So one plain loop does it.
+//! No step in it has a branch or needs more than 32 bits, so the compiler does eight numbers at a time.
+
+use badger_math::Fx;
+
+use crate::scene::{BOX, DT};
+
+ghost { from Rattle.badger_swarm.specs use AllFlown, AllInside };
+ghost { from Rattle.badger_math.specs use product };
+
+/// Farther out than any wall, and with room for a step on top.
+const FAR: i32 = 1_073_741_824;
+
+/// The nearest number from -limit to limit.
+#[inline(always)]
+fn held(p: i32, limit: i32) -> i32
+    requires { pos 0 ≤ℤ limit }
+    ensures { result ≡ specs.held limit p }
+{
+    let low = if p < -limit { -limit } else { p };
+    if low > limit { limit } else { low }
+}
+
+/// How far a speed gets in one tick: `floor(v * DT / 65536)`. The product can need 43 bits, so it is taken in two halves.
+#[inline(always)]
+fn step(v: i32) -> i32
+    ensures { result ≡ product v (pos 1092) }
+{
+    let high = v >> 16;
+    let low = v - high * 65_536;
+    high * DT + ((low * DT) >> 16)
+}
+
+/// The place and the speed of one coordinate after a tick.
+#[inline(always)]
+fn flown(p: i32, v: i32) -> (i32, i32)
+    ensures place { result.0 ≡ specs.landed (specs.ahead p v) }
+    ensures speed { result.1 ≡ specs.turned (specs.ahead p v) v }
+{
+    // A place farther out than this ends at the same wall, and now the sum fits.
+    let ahead = held(p, FAR) + step(v);
+    let landed = held(ahead, BOX);
+    // The lowest i32 has no opposite, so it gets the nearest one.
+    let opposite = -(if v < -i32::MAX { -i32::MAX } else { v });
+    (landed, if landed == ahead { v } else { opposite })
+}
+
+/// One tick for every number. After it, all places are inside the box, whatever they and the speeds were.
+#[inline]
+pub fn fly(places: &mut [Fx], speeds: &mut [Fx])
+    requires same { length places.old ≡ length speeds.old }
+    ensures flown { AllFlown places.old speeds.old places.new speeds.new }
+    ensures inside { AllInside places.new }
+{
+    for i in 0..places.len() {
+        let (p, v) = flown(places[i].raw(), speeds[i].raw());
+        places[i] = Fx::from_raw(p);
+        speeds[i] = Fx::from_raw(v);
+    }
+}

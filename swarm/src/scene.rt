@@ -1,0 +1,126 @@
+//! What happens at which tick. All of it comes from the tick and `draw`, so there is no hidden state.
+
+use badger_math::{Angle, Fx, below, draw, sin};
+
+/// Slots of the world. In `LEAVE` of them there is no entity.
+pub const SLOTS: u32 = 100_500;
+/// The slots are cut into 500 runs of 201. Each has one empty slot, always.
+pub const RUN: u32 = 201;
+/// Entities that vanish in each tick, and as many new ones.
+pub const LEAVE: u32 = 500;
+pub const JOIN: u32 = 500;
+/// Entities that start to flash in each tick, one from each run of 402 slots, and for how many ticks.
+pub const FLASH: u32 = 250;
+pub const FLASH_RUN: u32 = 402;
+pub const FLASH_TICKS: u32 = 40;
+/// Slots whose mark is flipped in each tick.
+pub const MARK: u32 = 100;
+
+/// Half the width of the box, 8 units.
+pub const BOX: i32 = 524_288;
+/// One tick in seconds: 1/60, rounded down.
+pub const DT: i32 = 1_092;
+
+/// "badger" in ASCII.
+const SEED: u64 = 0x6261_6467_6572;
+
+/// The colours of the 8 groups, as `r + 2^8 g + 2^16 b + 2^24 * 255`.
+const COLOURS: [u32; 8] = [
+    0xff46_50e6, 0xff3c_b4f0, 0xffe6_f0f5, 0xff78_c85a, 0xffc8_c846, 0xffe6_a046, 0xffdc_6eaa, 0xffb4_78eb,
+];
+
+/// Draw `n` for one use in one tick. The uses are 0 a first place, 1 a speed, 2 leaving, 3 a flash, 4 a mark.
+fn drawn(tick: u32, purpose: u64, n: u64) -> u64
+    requires { purpose < 8 }
+{
+    draw(SEED, 8 * tick as u64 + purpose, n)
+}
+
+/// One coordinate of a speed: the sum of four 16-bit numbers, moved so that its middle is 0.
+fn speed_part(r: u64) -> Fx
+    ensures { specs.Within specs.fastest result }
+{
+    let sum = r % 65_536 + (r >> 16) % 65_536 + (r >> 32) % 65_536 + (r >> 48);
+    Fx::from_raw(sum as i32 - 131_070)
+}
+
+/// The speed of new entity number `k` of this tick: at most 2 units a second along each axis.
+pub fn speed(tick: u32, k: u32) -> [Fx; 3]
+    ensures { specs.Each (specs.Within specs.fastest) result }
+{
+    let n = 3 * k as u64;
+    [speed_part(drawn(tick, 1, n)), speed_part(drawn(tick, 1, n + 1)), speed_part(drawn(tick, 1, n + 2))]
+}
+
+/// 20 random bits, from one wall to the other.
+fn place_part(r: u64) -> Fx
+    ensures { specs.Within specs.wall result }
+{
+    Fx::from_raw((r >> 44) as i32 - BOX)
+}
+
+/// Where the entity of slot `k` starts at tick 0.
+pub fn first_place(k: u32) -> [Fx; 3]
+    ensures { specs.Each (specs.Within specs.wall) result }
+{
+    let n = 3 * k as u64;
+    [place_part(drawn(0, 0, n)), place_part(drawn(0, 0, n + 1)), place_part(drawn(0, 0, n + 2))]
+}
+
+/// 6 units times the sine of this angle, in steps of 1/65536 turn.
+fn swing(steps: u64) -> Fx
+    ensures { specs.Within specs.wall result }
+{
+    Fx::from_raw(6 * sin(Angle::from_raw((steps % 65_536) as u16)).raw())
+}
+
+/// Where the fountain of this group is, and so where its new entities start.
+pub fn fountain(tick: u32, group: u32) -> [Fx; 3]
+    ensures { specs.Each (specs.Within specs.wall) result }
+{
+    let (t, g) = (tick as u64, group as u64);
+    [swing(8_192 * g + 109 * t), swing(16_384 + 8_192 * g + 150 * t), swing(24_576 * g + 70 * t)]
+}
+
+/// The group of slot or new entity number `k`.
+pub fn group(k: u32) -> u32
+    ensures { result ≡ k % 8 }
+{
+    k % 8
+}
+
+/// The colour of a group, as one number.
+pub fn colour(group: u32) -> u32 {
+    COLOURS[(group % 8) as usize]
+}
+
+/// The slot that loses its entity in run `k`. If it is empty, `after` gives the one to take.
+pub fn leaver(tick: u32, k: u32) -> u32
+    requires { k < 500 }
+    ensures { (k * 201 ≤ result) × (result < k * 201 + 201) }
+{
+    k * RUN + below(drawn(tick, 2, k as u64), RUN)
+}
+
+/// The next slot in run `k`, round and round.
+pub fn after(k: u32, slot: u32) -> u32
+    requires { (k < 500) × (k * 201 ≤ slot) × (slot < k * 201 + 201) }
+    ensures { (k * 201 ≤ result) × (result < k * 201 + 201) }
+{
+    if slot + 1 < k * RUN + RUN { slot + 1 } else { k * RUN }
+}
+
+/// The slot whose entity starts to flash, number `k` of this tick.
+pub fn flasher(tick: u32, k: u32) -> u32
+    requires { k < 250 }
+    ensures { (k * 402 ≤ result) × (result < k * 402 + 402) }
+{
+    k * FLASH_RUN + below(drawn(tick, 3, k as u64), FLASH_RUN)
+}
+
+/// The slot whose mark is flipped, number `k` of this tick.
+pub fn marker(tick: u32, k: u32) -> u32
+    ensures { result < 100500 }
+{
+    below(drawn(tick, 4, k as u64), SLOTS)
+}
