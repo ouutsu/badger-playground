@@ -10,7 +10,7 @@ Part of [Badger Engine](https://github.com/rctejon/badger), a pure-Rattle 3D gam
 
 ## Status
 
-Early stage: one spinning cube, 640 x 360, drawn on the CPU. [`SCENE.md`](SCENE.md) defines every pixel of it.
+Early stage: one spinning cube, and a swarm of 100,000 dots, both 640 x 360 and drawn on the CPU. [`SCENE.md`](SCENE.md) defines every pixel of the cube.
 Every proof of the cube checks, its three test pictures equal the reference's, and all three negative controls are caught.
 
 | Path | What it is |
