@@ -21,6 +21,11 @@ lay_out() { # the cube's own files are in $1/cube and $1/app
     copy_crate "$window" badger_window && copy_crate "$window/shell" badger_window_shell && copy_crate "$1/app" badger_cube_app
 }
 
+lay_out_swarm() { # the swarm's own files are in $1/swarm and $1/swarm_app
+  copy_crate "$math" badger_math && copy_crate "$window" badger_window && copy_crate "$window/shell" badger_window_shell &&
+    copy_crate "$1/swarm" badger_swarm && copy_crate "$1/swarm_app" badger_swarm_app
+}
+
 build() { (cd "$rattle" && bazel build --package_path="%workspace%:$overlay" --symlink_prefix=/ --noshow_progress "$@"); }
 
 take_program() { # TARGET_DIR TO: copies a built program out of Bazel's folder

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Plays the window for `cube --listen`: frames in order, a key press, and a window that closes and comes back.
+"""Plays the window for `cube --listen`, or the swarm's: frames in order, a key press, and a window that closes and comes back.
 
-Usage: test-listen.py PROGRAM. Each frame has to be the picture of the tick that is due, which PROGRAM --ppm draws too.
+Usage: test-listen.py PROGRAM [NAME]. NAME is what the program calls itself in its log, and `cube` if left out. Each frame has to be the picture of the tick that is due, which PROGRAM --ppm draws too.
 The first window goes away with a frame on its way, the second with a goodbye. The program runs on through both.
 """
 import secrets, socket, struct, subprocess, sys, time
@@ -9,6 +9,7 @@ import secrets, socket, struct, subprocess, sys, time
 HELLO, FRAME, INPUT, SHOWN, BYE = 1, 2, 3, 4, 5
 WIDTH, HEIGHT = 640, 360
 TICKS = 60
+NAME = sys.argv[2] if len(sys.argv) > 2 else "cube"
 KEY = 4
 
 
@@ -102,9 +103,9 @@ def main():
     log = game.stderr.read().decode()
     print(log, end="")
     lines = log.splitlines()
-    assert lines.count("cube: input kind=1 code=4 value=1 frame=10 tick=11") == 1, "the key press isn't there exactly once"
-    assert [it for it in lines if it.startswith("cube: window opened")] == [f"cube: window opened tick={n}" for n in (0, 20, 40)]
-    assert [it for it in lines if it.startswith("cube: window closed")] == [f"cube: window closed tick={n}" for n in (20, 40)]
+    assert lines.count(f"{NAME}: input kind=1 code=4 value=1 frame=10 tick=11") == 1, "the key press isn't there exactly once"
+    assert [it for it in lines if it.startswith(f"{NAME}: window opened")] == [f"{NAME}: window opened tick={n}" for n in (0, 20, 40)]
+    assert [it for it in lines if it.startswith(f"{NAME}: window closed")] == [f"{NAME}: window closed tick={n}" for n in (20, 40)]
     print(f"PASS: {TICKS} ticks in order over 3 windows and 1 run of the program, and 1 key press with its frame number")
 
 

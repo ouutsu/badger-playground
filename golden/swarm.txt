@@ -1,0 +1,4 @@
+# The swarm's pictures: tick, and SHA-256 of the PPM file. Written by the reference, reference/swarm.py.
+0 2eef81-7a5c1e-47cef0-6050ec-dae01a-2953ab-edb6f6-5e5e24-983513-e18ceb-7b5b
+37 d23810-eabf4d-b524b2-6557c5-bba615-fca3d8-844c14-b66c10-2df84e-425235-d944
+100 f1d078-7e7219-428448-46fea1-147bdf-f11023-27ae34-f4ff5b-9d8d21-170ca0-5ec6
