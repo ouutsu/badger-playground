@@ -1,0 +1,99 @@
+//! The swarm without an entity system: one list for each thing, with a place for every slot. It is the simplest way to
+//! follow SWARM.md, and so a second opinion on the real one.
+
+use badger_math::Fx;
+use badger_swarm::picture::{PIXELS, clear, dot};
+use badger_swarm::scene::*;
+
+pub struct Plain {
+    pub tick: u32,
+    pub alive: Vec<bool>,
+    pub places: Vec<[Fx; 3]>,
+    pub speeds: Vec<[Fx; 3]>,
+    pub colours: Vec<u32>,
+    /// The tick at which a flash ends, or 0.
+    pub flashing: Vec<u32>,
+    pub marked: Vec<bool>,
+}
+
+impl Plain {
+    pub fn new() -> Plain {
+        Plain {
+            tick: 0,
+            alive: (0..SLOTS).map(|k| k % RUN != RUN - 1).collect(),
+            places: (0..SLOTS).map(first_place).collect(),
+            speeds: (0..SLOTS).map(|k| speed(0, k)).collect(),
+            colours: (0..SLOTS).map(|k| colour(group(k))).collect(),
+            flashing: vec![0; SLOTS as usize],
+            marked: vec![false; SLOTS as usize],
+        }
+    }
+
+    /// An empty slot moves too. Nobody sees it, and a new entity writes over it.
+    pub fn fly(&mut self) {
+        let (places, speeds) = (self.places.as_flattened_mut(), self.speeds.as_flattened_mut());
+        assert!(places.len() == speeds.len());
+        badger_swarm::fly::fly(places, speeds);
+    }
+
+    pub fn step(&mut self) {
+        self.tick += 1;
+        let tick = self.tick;
+        self.fly();
+        let before = self.alive.clone();
+        let mut leaving = Vec::new();
+        for k in 0..LEAVE {
+            let slot = leaver(tick, k);
+            // Only one slot of a run is empty, so the next one isn't.
+            let slot = if before[slot as usize] { slot } else { after(k, slot) };
+            assert!(before[slot as usize]);
+            leaving.push(slot as usize);
+        }
+        let flips: Vec<(usize, bool)> = (0..MARK)
+            .map(|k| marker(tick, k) as usize)
+            .map(|slot| (slot, !self.marked[slot]))
+            .collect();
+
+        for &slot in &leaving {
+            self.alive[slot] = false;
+            self.flashing[slot] = 0;
+            self.marked[slot] = false;
+        }
+        let empty = (0..SLOTS as usize).filter(|&slot| !before[slot]);
+        for (k, slot) in (0..JOIN).zip(empty) {
+            self.alive[slot] = true;
+            self.places[slot] = fountain(tick, group(k));
+            self.speeds[slot] = speed(tick, k);
+            self.colours[slot] = colour(group(k));
+        }
+        for end in self.flashing.iter_mut() {
+            if *end <= tick {
+                *end = 0;
+            }
+        }
+        for k in 0..FLASH {
+            let slot = flasher(tick, k) as usize;
+            if before[slot] && self.alive[slot] {
+                self.flashing[slot] = tick + FLASH_TICKS;
+            }
+        }
+        for (slot, on) in flips {
+            if before[slot] && self.alive[slot] {
+                self.marked[slot] = on;
+            }
+        }
+    }
+
+    pub fn draw(&self, picture: &mut [[u8; 4]]) {
+        assert!(picture.len() == PIXELS);
+        clear(picture);
+        for flash in [false, true] {
+            for slot in 0..SLOTS as usize {
+                if self.alive[slot] && (self.flashing[slot] != 0) == flash {
+                    let [x, y, z] = self.places[slot];
+                    dot(picture, x, y, z, self.colours[slot], flash, self.marked[slot]);
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,69 @@
+//! Times against the limits of Gate G2.
+
+use badger_swarm::fly::fly;
+use std::fs;
+use std::hint::black_box;
+use std::time::Instant;
+
+use crate::plain::Plain;
+
+const WARM_UP: usize = 50;
+const REPEATS: usize = 400;
+
+/// The processor's own name, since GitHub's machines differ.
+pub fn processor() -> String {
+    let all = fs::read_to_string("/proc/cpuinfo").unwrap_or_default();
+    let name = all.lines().find(|it| it.starts_with("model name")).unwrap_or("model name: unknown");
+    let avx2 = all.lines().any(|it| it.starts_with("flags") && it.split(' ').any(|flag| flag == "avx2"));
+    format!("{} (AVX2: {})", name.split(':').last().unwrap_or("").trim(), if avx2 { "yes" } else { "no" })
+}
+
+/// Nanoseconds of each run after the warm-up, sorted.
+pub fn timed<F: FnMut()>(mut run: F) -> Vec<u64> {
+    let mut times = Vec::new();
+    for i in 0..WARM_UP + REPEATS {
+        let start = Instant::now();
+        run();
+        let time = start.elapsed().as_nanos() as u64;
+        if i >= WARM_UP {
+            times.push(time);
+        }
+    }
+    times.sort();
+    times
+}
+
+/// Prints one line, and says if the median is within the limit. Times are in ns, and shown in thousandths of `unit`.
+pub fn verdict(name: &str, times: &[u64], unit: u64, unit_name: &str, limit: Option<u64>) -> bool {
+    let show = |t: u64| format!("{}.{:03}", t / unit, t % unit * 1000 / unit);
+    let median = times[times.len() / 2];
+    let good = limit.map_or(true, |it| median <= it);
+    let end = match limit {
+        Some(it) => format!("limit {}  {}", show(it), if good { "PASS" } else { "FAIL" }),
+        None => String::new(),
+    };
+    println!(
+        "{name:<44} min {}  median {}  p95 {}  max {} {unit_name}  {end}",
+        show(times[0]),
+        show(median),
+        show(times[times.len() * 95 / 100]),
+        show(times[times.len() - 1])
+    );
+    good
+}
+
+pub fn bench() -> bool {
+    println!("processor: {}", processor());
+    let mut world = Plain::new();
+    let times = timed(|| {
+        let places = black_box(world.places.as_flattened_mut());
+        let speeds = black_box(world.speeds.as_flattened_mut());
+        assert!(places.len() == speeds.len());
+        fly(places, speeds);
+    });
+    verdict("move everything (plain slices, all slots)", &times, 1_000_000, "ms", Some(200_000));
+    for name in ["whole tick", "commit of 1,000", "toggle a tag", "hash 3 MB"] {
+        println!("{name}: not run");
+    }
+    false
+}
