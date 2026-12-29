@@ -3,7 +3,8 @@
 # Usage: tools/negative-control-swarm.sh   Exit 0 only if both are caught, and the unbroken program passes the same check.
 #
 #   1. a dot at the lower wall doesn't turn round -> the proof of `speed_after` is refused
-#   2. `mark` looks at a place, which `fly` writes -> it builds, but the shuffled systems give another hash
+#   2. `mark` looks at a place, which `fly` writes, and says so -> it builds, but the shuffled order isn't allowed
+#      (if it didn't say so, its view would give it no places)
 #
 # Each copy gets its own crate names.
 set -uo pipefail
@@ -16,12 +17,11 @@ from pathlib import Path
 
 overlay = Path(sys.argv[1])
 PEEK = """
-/// Whether the first place of the last table is an even number.
-fn peek(state: &State) -> bool {
-    let all = state.world().tables();
+/// Whether the first place of the second table, or else of the first one, is an even number.
+fn peek(view: &View<'_>) -> bool {
     let mut even = false;
-    for t in 0..all.len() {
-        if let Some(Cells::Vec3(places)) = all[t].read(PLACE) {
+    for t in 0..2u32 {
+        if let Some(Cells::Vec3(places)) = view.read(t, PLACE) {
             if places.len() > 0 {
                 even = places[0][0].raw() & 1 == 0;
             }
@@ -34,7 +34,8 @@ fn peek(state: &State) -> bool {
 CONTROLS = {  # number: (file, text that must be there once, its replacement)...
     1: [("src/fly.rt", "if p <= -BOX { up } else { v }", "if p <= -BOX { v } else { v }")],
     2: [("src/systems.rt", "\n/// 100 marks are flipped.", PEEK),
-        ("src/systems.rt", "!state.tags().test(MARKED, slot)", "state.tags().test(MARKED, slot) == peek(state)")],
+        ("src/systems.rt", "!view.tags().test(MARKED, slot)", "view.tags().test(MARKED, slot) == peek(view)"),
+        ("src/systems.rt", "const MARKS: Access = NOTHING;", "const MARKS: Access = Access { reads: 1, writes: 0 };")],
 }
 for number, edits in CONTROLS.items():
     for crate in ("badger_swarm", "badger_swarm_app"):
@@ -61,8 +62,8 @@ if build "$(app "")" "$(app _control2)" > "$log" 2>&1; then
   # Only the shuffle may fail. A crash isn't what we expect.
   out=$("$overlay/swarm_control2" --histories 2>&1); code=$?
   if [ $code = 1 ] && [ "$(grep -c '^FAIL' <<< "$out")" = 1 ] && grep -q '^FAIL the six systems' <<< "$out" &&
-    [ "$(grep -c '^PASS' <<< "$out")" = 2 ]; then
-    echo "CONTROL 2 PASS rejected: mark looks at a place: $(grep 'differs first' <<< "$out" | sed 's/^ *//')"
+    grep -q 'may not run in the order' <<< "$out" && [ "$(grep -c '^PASS' <<< "$out")" = 2 ]; then
+    echo "CONTROL 2 PASS rejected: mark looks at a place: $(grep 'may not run in the order' <<< "$out" | sed 's/^ *//')"
   else echo "CONTROL 2 FAIL mark looks at a place: exit $code"; echo "$out"; failed=1; fi
 else
   echo "FAIL: control 2 needs programs that build"; tail -40 "$log"; failed=1

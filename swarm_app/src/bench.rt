@@ -1,15 +1,15 @@
 //! Times against the limits of Gate G2.
 
 use badger_ecs::tags::Tags;
-use badger_ecs::{Entity, Queue, Target, Value};
+use badger_core::step::Sim;
+use badger_core::tree::Tree;
+use badger_ecs::{Entity, Queue, State, Target, Value};
 use badger_math::{below, draw};
 use badger_swarm::scene::{SLOTS, colour, first_place, speed};
-use badger_swarm::systems::{FLASHING, MARKED, SYSTEMS, Swarm, fly, spawn};
+use badger_swarm::systems::{FLASHING, JustFly, MARKED, first_state, new_swarm, spawn};
 use std::fs;
 use std::hint::black_box;
 use std::time::Instant;
-
-use crate::temporary_hash::Tree;
 
 const WARM_UP: usize = 50;
 const REPEATS: usize = 400;
@@ -57,40 +57,44 @@ pub fn verdict(name: &str, times: &[u64], unit: u64, unit_name: &str, limit: Opt
     good
 }
 
-/// One whole tick after the other, with the time of each part.
+/// One whole tick after the other: the systems, the commit, and the hash.
 fn whole_ticks() -> bool {
-    let mut swarm = Swarm::new();
-    let mut parts: Vec<Vec<u64>> = vec![Vec::new(); 5];
+    let mut swarm = new_swarm();
+    let mut parts: Vec<Vec<u64>> = vec![Vec::new(); 3];
     let mut good = true;
+    swarm.hash();
     // From tick 40 on, as many flashes end as begin.
     for i in 0..WARM_UP + REPEATS {
         let start = Instant::now();
-        swarm.begin();
-        swarm.run(0);
-        let moved = start.elapsed().as_nanos() as u64;
-        (1..SYSTEMS).for_each(|system| swarm.run(system));
-        let asked = start.elapsed().as_nanos() as u64;
-        good &= swarm.commit().done;
-        let committed = start.elapsed().as_nanos() as u64;
-        black_box(Tree::of(&swarm.state).root);
+        good &= swarm.step(&()).done;
+        let stepped = start.elapsed().as_nanos() as u64;
+        black_box(swarm.hash());
         let all = start.elapsed().as_nanos() as u64;
         if i >= WARM_UP {
-            for (part, time) in [all, moved, asked - moved, committed - asked, all - committed].iter().enumerate() {
+            for (part, time) in [all, stepped, all - stepped].iter().enumerate() {
                 parts[part].push(*time);
             }
         }
     }
     parts.iter_mut().for_each(|it| it.sort());
     let good = verdict("whole tick", &parts[0], MS, "ms", Some(4_000_000)) && good;
-    for (part, name) in ["  of it: move", "  of it: the other five systems", "  of it: commit", "  of it: hash (temporary, no cache)"].iter().enumerate() {
-        verdict(name, &parts[part + 1], MS, "ms", None);
-    }
+    verdict("  of it: the six systems and the commit", &parts[1], MS, "ms", None);
+    verdict("  of it: the hash", &parts[2], MS, "ms", None);
     good
+}
+
+/// Bytes of a state of dots that its hash reads.
+fn bytes(state: &State) -> usize {
+    let world = state.world();
+    let slots = world.slot_count() as usize * 8;
+    let rows = |mask: u64| if mask >> FLASHING & 1 == 1 { 8 + 32 } else { 8 + 28 };
+    let tables: usize = world.tables().iter().map(|it| it.len() * rows(it.mask())).sum();
+    slots + tables + state.tags().words(MARKED).len() * 8
 }
 
 /// Commits of 1,000 changes to 100,000 entities: a component added, taken away, entities that join, and that leave.
 fn commits() -> bool {
-    let mut swarm = Swarm::new();
+    let mut state = first_state();
     let mut times: Vec<Vec<u64>> = vec![Vec::new(); 4];
     let mut good = true;
     let mut queue = [Queue::new()];
@@ -99,7 +103,7 @@ fn commits() -> bool {
         let some: Vec<Target> = (0..1000)
             .filter_map(|k| {
                 let slot = k * 100 + below(draw(5, i as u64, k as u64), 99);
-                swarm.state.world().entity_at(slot).or(swarm.state.world().entity_at(slot + 1))
+                state.world().entity_at(slot).or(state.world().entity_at(slot + 1))
             })
             .map(Target::Live)
             .collect();
@@ -114,7 +118,7 @@ fn commits() -> bool {
                 }
             }
             let start = Instant::now();
-            let report = swarm.state.commit(&mut queue, i as u64);
+            let report = state.commit(&mut queue, i as u64);
             let time = start.elapsed().as_nanos() as u64;
             good &= report.done && report.skipped == 0;
             if i as usize >= WARM_UP {
@@ -134,8 +138,8 @@ fn commits() -> bool {
 
 /// Nanoseconds for one tag: put into the queue, and done by the commit. Each run does all entities.
 fn tags() -> bool {
-    let mut swarm = Swarm::new();
-    let ids: Vec<Entity> = (0..SLOTS).filter_map(|slot| swarm.state.world().entity_at(slot)).collect();
+    let mut state = first_state();
+    let ids: Vec<Entity> = (0..SLOTS).filter_map(|slot| state.world().entity_at(slot)).collect();
     let mut queue = [Queue::new()];
     let mut on = false;
     let mut good = true;
@@ -145,7 +149,7 @@ fn tags() -> bool {
         for id in &ids {
             queue[0].tag(Target::Live(*id), MARKED, on);
         }
-        good &= swarm.state.commit(&mut queue, 1).skipped == 0;
+        good &= state.commit(&mut queue, 1).skipped == 0;
     });
     let alone = timed(|| {
         on = !on;
@@ -164,25 +168,22 @@ fn tags() -> bool {
 pub fn bench() -> bool {
     println!("processor: {}", processor());
     println!("{REPEATS} runs after {WARM_UP} to warm up. The median decides.");
-    let mut swarm = Swarm::new();
-    let mut tick = 0;
-    let tables: Vec<u32> = swarm.steady().to_vec();
+    // A tick of `fly` alone. Its commit has nothing to do.
+    let mut flying = Sim::new(JustFly::new(), first_state(), 0);
     let moved = timed(|| {
-        tick += 1;
-        fly(black_box(&mut swarm.state), &tables, tick);
+        black_box(flying.step(&()));
     });
     let first = verdict("move everything", &moved, MS, "ms", Some(200_000));
     let second = whole_ticks();
     let third = commits();
     let fourth = tags();
-    let mut bytes = 0;
     let hashed = timed(|| {
-        let tree = Tree::of(black_box(&swarm.state));
-        bytes = tree.bytes;
-        black_box(tree.root);
+        // A new tree knows nothing yet, so it reads everything.
+        black_box(Tree::new().update(black_box(flying.state()), flying.tick()));
     });
+    let bytes = bytes(flying.state());
     println!("hash: {} kB in each run", bytes / 1000);
-    let fifth = verdict("hash 3 MB (temporary code)", &hashed, MS, "ms", Some(1_000_000)) && bytes >= 3_000_000;
+    let fifth = verdict("hash the whole state, 3 MB or more", &hashed, MS, "ms", Some(1_000_000)) && bytes >= 3_000_000;
     let good = first && second && third && fourth && fifth;
     println!("{}", if good { "PASS: every limit is met" } else { "FAIL: a limit is missed" });
     good

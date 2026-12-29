@@ -1,10 +1,10 @@
 //! The picture of the dots, seen from the front of the box.
 
-use badger_ecs::{Cells, Entity, State};
+use badger_ecs::{Cells, Entity, State, has};
 use badger_math::Fx;
 
 use crate::scene::BOX;
-use crate::systems::{COLOUR, MARKED, PLACE, Swarm};
+use crate::systems::{COLOUR, DOT, FLASHING, MARKED, PLACE};
 
 pub const WIDTH: u32 = 640;
 pub const HEIGHT: u32 = 360;
@@ -84,23 +84,23 @@ pub fn dot(picture: &mut [[u8; 4]], x: Fx, y: Fx, z: Fx, colour: u32, flash: boo
 }
 
 /// The picture of the whole swarm: first the dots that don't flash, then those that do.
-pub fn draw(swarm: &Swarm, picture: &mut [[u8; 4]])
+pub fn draw(state: &State, picture: &mut [[u8; 4]])
     requires { length picture.old ≡ 360 * 640 }
     ensures { length picture.new ≡ length picture.old }
 {
     clear(picture);
-    draw_tables(&swarm.state, swarm.steady(), false, picture);
-    draw_tables(&swarm.state, swarm.flashing(), true, picture);
+    draw_tables(state, false, picture);
+    draw_tables(state, true, picture);
 }
 
-fn draw_tables(state: &State, tables: &[u32], flash: bool, picture: &mut [[u8; 4]])
+/// The dots that flash, or those that don't.
+fn draw_tables(state: &State, flash: bool, picture: &mut [[u8; 4]])
     requires { length picture.old ≡ 360 * 640 }
     ensures { length picture.new ≡ length picture.old }
 {
     let all = state.world().tables();
-    for n in 0..tables.len() {
-        let t = tables[n] as usize;
-        if t < all.len() {
+    for t in 0..all.len() {
+        if all[t].mask() & DOT == DOT && has(all[t].mask(), FLASHING) == flash {
             let ids = all[t].ids();
             if let (Some(Cells::Vec3(places)), Some(Cells::U32(colours))) = (all[t].read(PLACE), all[t].read(COLOUR)) {
                 if places.len() == ids.len() && colours.len() == ids.len() {

@@ -1,9 +1,11 @@
-//! The six systems of the swarm, over badger-ecs.
+//! The six systems of the swarm, as a game of badger-core.
 //!
 //! `fly` writes places and speeds. The others only read, and put what they want into their queue. None of them reads a
-//! place or a speed, so all six can run in any order. The commit takes the queues in the order of `SWARM.md`.
+//! place or a speed, and each says what it uses, so all six may run in any order. The commit takes the queues in the
+//! order of `SWARM.md`.
 
-use badger_ecs::{Cells, CellsMut, Entity, Query, Queue, Report, Shape, State, Target, Value};
+use badger_core::step::{Access, Ask, Game, Sim, View};
+use badger_ecs::{Cells, CellsMut, Entity, Query, Queue, Shape, State, Target, Value};
 use badger_math::Fx;
 
 use crate::fly::{glide, turn};
@@ -17,100 +19,119 @@ pub const FLASHING: u32 = 3;
 pub const MARKED: u32 = 0;
 
 pub const SYSTEMS: usize = 6;
-pub const NAMES: [&str; 6] = ["fly", "leave", "join", "fade", "flash", "mark"];
 
 /// Rows that `fly` does at a time: both steps, before it goes on. So their memory is read once and not twice.
 const AT_ONCE: usize = 1024;
 
-const DOT: u64 = 7;
+/// A place, a speed and a colour.
+pub const DOT: u64 = 7;
 const FLASHING_DOT: u64 = 15;
 
-/// The state of the swarm, and what its systems keep between ticks.
+const NOTHING: Access = Access { reads: 0, writes: 0 };
+const FLIES: Access = Access { reads: 0, writes: 3 };
+const FADES: Access = Access { reads: 8, writes: 0 };
+const MARKS: Access = NOTHING;
+
+/// The rules of the swarm: fly, leave, join, fade, flash, mark.
 #[derive(Drop)]
-pub struct Swarm {
-    pub state: State,
-    /// The tick that the state is at.
-    pub tick: u32,
-    /// All dots, those that flash, and those that don't.
-    dots: Query,
-    flashing: Query,
-    steady: Query,
-    /// One for each system.
-    queues: [Queue; 6],
+pub struct Rules {
+    systems: [Access; 6],
+    /// All dots, and those that flash.
+    queries: [Ask; 2],
 }
 
-impl Swarm {
-    /// The state at tick 0, from two commits.
-    pub fn new() -> Swarm {
-        let state = State::new(&[Shape::Vec3, Shape::Vec3, Shape::U32, Shape::U32], 1, &[], None);
-        let mut swarm = Swarm {
-            state,
-            tick: 0,
-            dots: Query::new(DOT, 0),
-            flashing: Query::new(FLASHING_DOT, 0),
-            steady: Query::new(DOT, 8),
-            queues: [Queue::new(), Queue::new(), Queue::new(), Queue::new(), Queue::new(), Queue::new()],
-        };
-        for k in 0..SLOTS {
-            spawn(&mut swarm.queues[0], first_place(k), speed(0, k), colour(group(k)));
+pub type Swarm = Sim<Rules>;
+
+impl Rules {
+    pub fn new() -> Rules {
+        Rules {
+            systems: [FLIES, NOTHING, NOTHING, FADES, NOTHING, MARKS],
+            queries: [Ask { need: DOT, without: 0 }, Ask { need: FLASHING_DOT, without: 0 }],
         }
-        swarm.commit();
-        for j in 0..LEAVE {
-            if let Some(id) = swarm.state.world().entity_at(j.saturating_mul(RUN).saturating_add(RUN - 1)) {
-                swarm.queues[0].despawn(Target::Live(id));
-            }
-        }
-        swarm.commit();
-        swarm
+    }
+}
+
+impl Game for Rules {
+    type Input = ();
+
+    fn systems(&self) -> &[Access] {
+        &self.systems
     }
 
-    /// Goes on to the next tick. Then each system runs once, and then `commit`.
-    pub fn begin(&mut self) {
-        self.tick = self.tick.saturating_add(1);
+    fn queries(&self) -> &[Ask] {
+        &self.queries
     }
 
-    /// Runs one system, by its place in `NAMES`.
-    pub fn run(&mut self, system: usize) {
-        let tick = self.tick;
+    fn run(&self, system: usize, view: &mut View<'_>, queries: &[Query], input: &(), queue: &mut Queue) {
+        let tick = tick_of(view);
         match system {
-            0 => fly(&mut self.state, self.dots.tables(), tick as u64),
-            1 => leave(&self.state, tick, &mut self.queues[1]),
-            2 => join(tick, &mut self.queues[2]),
-            3 => fade(&self.state, self.flashing.tables(), tick, &mut self.queues[3]),
-            4 => flash(&self.state, tick, &mut self.queues[4]),
-            5 => mark(&self.state, tick, &mut self.queues[5]),
+            0 => if queries.len() > 0 { fly(view, queries[0].tables()) },
+            1 => leave(view, tick, queue),
+            2 => join(tick, queue),
+            3 => if queries.len() > 1 { fade(view, queries[1].tables(), tick, queue) },
+            4 => flash(view, tick, queue),
+            5 => mark(view, tick, queue),
             _ => {}
         }
     }
+}
 
-    /// Does what the systems asked for, always in the same order.
-    pub fn commit(&mut self) -> Report {
-        let report = self.state.commit(&mut self.queues, self.tick as u64);
-        let tables = self.state.world().tables();
-        self.dots.refresh(tables);
-        self.flashing.refresh(tables);
-        self.steady.refresh(tables);
-        report
+/// Only `fly`, to measure it: a tick of these rules moves all dots and commits nothing.
+#[derive(Drop)]
+pub struct JustFly {
+    systems: [Access; 1],
+    queries: [Ask; 1],
+}
+
+impl JustFly {
+    pub fn new() -> JustFly {
+        JustFly { systems: [FLIES], queries: [Ask { need: DOT, without: 0 }] }
+    }
+}
+
+impl Game for JustFly {
+    type Input = ();
+
+    fn systems(&self) -> &[Access] {
+        &self.systems
     }
 
-    /// One whole tick.
-    pub fn step(&mut self) -> Report {
-        self.begin();
-        for system in 0..SYSTEMS {
-            self.run(system);
+    fn queries(&self) -> &[Ask] {
+        &self.queries
+    }
+
+    fn run(&self, system: usize, view: &mut View<'_>, queries: &[Query], input: &(), queue: &mut Queue) {
+        if queries.len() > 0 {
+            fly(view, queries[0].tables());
         }
-        self.commit()
     }
+}
 
-    /// The tables of the dots without a flash.
-    pub fn steady(&self) -> &[u32] {
-        self.steady.tables()
+/// The state at tick 0, from two commits.
+pub fn first_state() -> State {
+    let mut state = State::new(&[Shape::Vec3, Shape::Vec3, Shape::U32, Shape::U32], 1, &[], None);
+    let mut queues = [Queue::new()];
+    for k in 0..SLOTS {
+        spawn(&mut queues[0], first_place(k), speed(0, k), colour(group(k)));
     }
+    state.commit(&mut queues, 0);
+    for j in 0..LEAVE {
+        if let Some(id) = state.world().entity_at(j.saturating_mul(RUN).saturating_add(RUN - 1)) {
+            queues[0].despawn(Target::Live(id));
+        }
+    }
+    state.commit(&mut queues, 0);
+    state
+}
 
-    /// The tables of the dots with one.
-    pub fn flashing(&self) -> &[u32] {
-        self.flashing.tables()
-    }
+pub fn new_swarm() -> Swarm {
+    Sim::new(Rules::new(), first_state(), 0)
+}
+
+/// The tick as the scene's choices take it. It stays at the last one after more than two years.
+fn tick_of(view: &View<'_>) -> u32 {
+    let tick = view.tick();
+    if tick < u32::MAX as u64 { tick as u32 } else { u32::MAX }
 }
 
 /// Asks for one new dot.
@@ -122,21 +143,19 @@ pub fn spawn(queue: &mut Queue, place: [Fx; 3], speed: [Fx; 3], colour: u32) {
 }
 
 /// Moves all dots.
-pub fn fly(state: &mut State, tables: &[u32], tick: u64) {
+fn fly(view: &mut View<'_>, tables: &[u32]) {
     for n in 0..tables.len() {
         let table = tables[n];
-        let all = state.world().tables();
-        let rows = if (table as usize) < all.len() { all[table as usize].len() } else { 0 };
-        for part in 0..rows.div_ceil(AT_ONCE) {
-            fly_part(state, table, part, tick);
+        for part in 0..view.ids(table).len().div_ceil(AT_ONCE) {
+            fly_part(view, table, part);
         }
     }
 }
 
 /// `fly` for the rows of one part. The last part is shorter.
 #[inline]
-fn fly_part(state: &mut State, table: u32, part: usize, tick: u64) {
-    if let Some((places, speeds)) = state.write_read(table, PLACE, SPEED, tick) {
+fn fly_part(view: &mut View<'_>, table: u32, part: usize) {
+    if let Some((places, speeds)) = view.write_read(table, PLACE, SPEED) {
         if let (Some(places), Some(speeds)) = (vectors_mut(places), vectors(speeds)) {
             let (from, to) = part_of(part, places.len());
             if to <= speeds.len() {
@@ -144,7 +163,7 @@ fn fly_part(state: &mut State, table: u32, part: usize, tick: u64) {
             }
         }
     }
-    if let Some((speeds, places)) = state.write_read(table, SPEED, PLACE, tick) {
+    if let Some((speeds, places)) = view.write_read(table, SPEED, PLACE) {
         if let (Some(speeds), Some(places)) = (vectors_mut(speeds), vectors(places)) {
             let (from, to) = part_of(part, speeds.len());
             if to <= places.len() {
@@ -190,13 +209,13 @@ fn part_of(part: usize, rows: usize) -> (usize, usize)
 }
 
 /// 500 entities vanish, one from each run of slots.
-pub fn leave(state: &State, tick: u32, queue: &mut Queue) {
+fn leave(view: &View<'_>, tick: u32, queue: &mut Queue) {
     for k in 0..LEAVE {
         let slot = leaver(tick, k);
         // Only one slot of a run is empty, so the next one isn't.
-        let id = match state.world().entity_at(slot) {
+        let id = match view.entity_at(slot) {
             Some(id) => Some(id),
-            None => state.world().entity_at(after(k, slot)),
+            None => view.entity_at(after(k, slot)),
         };
         if let Some(id) = id {
             queue.despawn(Target::Live(id));
@@ -205,23 +224,19 @@ pub fn leave(state: &State, tick: u32, queue: &mut Queue) {
 }
 
 /// 500 new ones start at the fountains.
-pub fn join(tick: u32, queue: &mut Queue) {
+fn join(tick: u32, queue: &mut Queue) {
     for k in 0..JOIN {
         spawn(queue, fountain(tick, group(k)), speed(tick, k), colour(group(k)));
     }
 }
 
 /// Ends the flashes whose time is over.
-pub fn fade(state: &State, tables: &[u32], tick: u32, queue: &mut Queue) {
-    let all = state.world().tables();
+fn fade(view: &View<'_>, tables: &[u32], tick: u32, queue: &mut Queue) {
     for n in 0..tables.len() {
-        let t = tables[n] as usize;
-        if t < all.len() {
-            let ids = all[t].ids();
-            if let Some(Cells::U32(ends)) = all[t].read(FLASHING) {
-                if ends.len() == ids.len() {
-                    fade_rows(ids, ends, tick, queue);
-                }
+        let ids = view.ids(tables[n]);
+        if let Some(Cells::U32(ends)) = view.read(tables[n], FLASHING) {
+            if ends.len() == ids.len() {
+                fade_rows(ids, ends, tick, queue);
             }
         }
     }
@@ -238,21 +253,21 @@ fn fade_rows(ids: &[Entity], ends: &[u32], tick: u32, queue: &mut Queue)
 }
 
 /// 250 entities start to flash.
-pub fn flash(state: &State, tick: u32, queue: &mut Queue) {
+fn flash(view: &View<'_>, tick: u32, queue: &mut Queue) {
     let end = tick.saturating_add(FLASH_TICKS);
     for k in 0..FLASH {
-        if let Some(id) = state.world().entity_at(flasher(tick, k)) {
+        if let Some(id) = view.entity_at(flasher(tick, k)) {
             queue.insert(Target::Live(id), FLASHING, Value::U32(end));
         }
     }
 }
 
 /// 100 marks are flipped.
-pub fn mark(state: &State, tick: u32, queue: &mut Queue) {
+fn mark(view: &View<'_>, tick: u32, queue: &mut Queue) {
     for k in 0..MARK {
         let slot = marker(tick, k);
-        if let Some(id) = state.world().entity_at(slot) {
-            queue.tag(Target::Live(id), MARKED, !state.tags().test(MARKED, slot));
+        if let Some(id) = view.entity_at(slot) {
+            queue.tag(Target::Live(id), MARKED, !view.tags().test(MARKED, slot));
         }
     }
 }

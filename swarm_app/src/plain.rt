@@ -5,8 +5,8 @@ use badger_math::Fx;
 use badger_swarm::fly::{glide, turn};
 use badger_swarm::picture::{PIXELS, clear, dot};
 use badger_swarm::scene::*;
-use badger_swarm::systems::{COLOUR, FLASHING, MARKED, PLACE, SPEED, Swarm};
-use badger_ecs::Value;
+use badger_swarm::systems::{COLOUR, FLASHING, MARKED, PLACE, SPEED, new_swarm};
+use badger_ecs::{State, Value};
 
 pub struct Plain {
     pub tick: u32,
@@ -102,8 +102,8 @@ impl Plain {
     }
 
     /// Is this the same swarm? Gives the first slot that differs.
-    pub fn differs(&self, swarm: &Swarm) -> Option<u32> {
-        let (state, world) = (&swarm.state, swarm.state.world());
+    pub fn differs(&self, state: &State) -> Option<u32> {
+        let world = state.world();
         (0..SLOTS.max(world.slot_count())).find(|&slot| {
             let k = slot as usize;
             let Some(id) = world.entity_at(slot) else { return k >= self.alive.len() || self.alive[k] };
@@ -125,17 +125,17 @@ impl Plain {
 
 /// Runs both side by side, and compares every number of every entity after each tick.
 pub fn compare(ticks: u32) -> bool {
-    let (mut plain, mut swarm) = (Plain::new(), Swarm::new());
+    let (mut plain, mut swarm) = (Plain::new(), new_swarm());
     for tick in 0..=ticks {
         if tick > 0 {
             plain.step();
-            let report = swarm.step();
+            let report = swarm.step(&());
             if !report.done {
                 println!("FAIL tick {tick}: the commit wasn't done");
                 return false;
             }
         }
-        if let Some(slot) = plain.differs(&swarm) {
+        if let Some(slot) = plain.differs(swarm.state()) {
             println!("FAIL tick {tick}: slot {slot} differs from the plain lists");
             return false;
         }

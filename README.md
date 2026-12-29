@@ -17,7 +17,7 @@ Every proof of the cube checks, its three test pictures equal the reference's, a
 |---|---|
 | `cube/` | `badger_cube`: `render(tick, target)` and the PPM format. Proved, total, with no IO |
 | `app/` | The program: `--ppm TICK` writes one picture, `--listen PORT [--ticks N]` shows it in a [window](https://github.com/rctejon/badger-window) |
-| `swarm/` | `badger_swarm`: 100,000 dots as [`SWARM.md`](SWARM.md) defines them, over [badger-ecs](https://github.com/rctejon/badger-ecs). Proved, total, with no IO |
+| `swarm/` | `badger_swarm`: 100,000 dots as [`SWARM.md`](SWARM.md) defines them, over [badger-ecs](https://github.com/rctejon/badger-ecs) and [badger-core](https://github.com/rctejon/badger-core). Proved, total, with no IO |
 | `swarm_app/` | The program: `--bench`, `--hashes TICKS`, `--histories`, `--plain TICKS`, and `--ppm` and `--listen` as for the cube |
 | `reference/` | The same picture from a separate Python program, as a second opinion |
 | `golden/` | The hashes of ticks 0, 37 and 100 |

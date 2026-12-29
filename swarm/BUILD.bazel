@@ -4,6 +4,7 @@ rattle_library(
     name = "badger_swarm",
     visibility = ["//visibility:public"],
     deps = [
+        "//badger_core:badger_core",
         "//badger_ecs:badger_ecs",
         "//badger_math:badger_math",
     ],
