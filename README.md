@@ -53,6 +53,7 @@ tools/check-swarm.sh                     # the source rules, and every proof of 
 tools/build-swarm.sh ~/swarm             # builds the program
 tools/golden-swarm.sh ~/swarm            # the golden hashes, and every byte against the reference
 tools/test-swarm.sh ~/swarm              # three histories, shuffled systems, flipped bits, plain lists, and ten runs
+tools/runs-swarm.sh ~/swarm              # only the ten runs, side by side
 tools/test-listen.py ~/swarm swarm       # the window
 tools/negative-control-swarm.sh          # two broken copies have to be caught
 ~/swarm --bench                          # times against their limits; only a real x86-64 machine counts
