@@ -8,7 +8,7 @@ use badger_ecs::{Entity, State, Value, Words};
 pub const IDS: u32 = 64;
 
 /// One block, and where it is.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Leaf {
     /// 0 slots, 1 tables, 2 tags, 3 rare data, 4 links, 5 pairs
     pub part: u32,
@@ -17,6 +17,14 @@ pub struct Leaf {
     pub column: u32,
     pub block: u32,
     pub hash: u64,
+}
+
+impl Leaf {
+    /// In words, for the log.
+    pub fn shown(&self) -> String {
+        let part = ["slots", "tables", "tags", "rare data", "links", "pairs"][self.part as usize % 6];
+        format!("{part}: components {:#x}, column {}, block {}, hash {}", self.mask, self.column, self.block, hex(self.hash))
+    }
 }
 
 pub struct Tree {

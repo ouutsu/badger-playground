@@ -240,7 +240,7 @@ fn three_histories() -> bool {
     }
     let same = trees.iter().all(|it| it.root == trees[0].root);
     for leaf in trees[1..].iter().flat_map(|it| differences(&trees[0], it)).take(3) {
-        println!("  differs: {leaf:?}");
+        println!("  differs: {}", leaf.shown());
     }
     let good = all.iter().all(|it| it.1.good);
     say(same && good, &format!("one world of {ALL} slots, built by three histories, has one hash"))
@@ -271,7 +271,8 @@ fn shuffled(ticks: u32) -> bool {
         let trees = [Tree::of(&one.state), Tree::of(&backward.state), Tree::of(&random.state)];
         for other in &trees[1..] {
             if other.root != trees[0].root {
-                println!("  tick {tick} differs first at {:?}", differences(&trees[0], other).first());
+                let first = differences(&trees[0], other).first().map_or(String::new(), |it| it.shown());
+                println!("  tick {tick} differs first at {first}");
                 return say(false, "the six systems give one hash in any order");
             }
         }
@@ -319,7 +320,8 @@ fn flipped_bits() -> bool {
                     && found.len() == 1
                     && (found[0].part, found[0].mask, found[0].column, found[0].block) == (1, mask, component, row as u32 / 1024);
                 if !right {
-                    println!("  bit {bit} of row {row}, component {component}, components {mask:#x}: found {found:?}");
+                    println!("  bit {bit} of row {row}, component {component}, components {mask:#x}: found {} blocks", found.len());
+                    found.iter().take(3).for_each(|it| println!("    {}", it.shown()));
                 }
                 good &= right;
                 flip(&mut swarm.state, table, component, row, axis, bit);
